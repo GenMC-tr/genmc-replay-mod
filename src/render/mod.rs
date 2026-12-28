@@ -21,8 +21,10 @@ use settings::{Method, Preset, Settings};
 
 /// An MP4 part is closed at the first key frame past this; the game keeps files to 64 MiB.
 const PART: usize = 56 << 20;
-/// Samples and macroblocks handled in one call: well under the time a call may take.
-const SAMPLES: usize = 700_000;
+/// Blended samples, plain pixels and macroblocks handled in one call: well under the time a call
+/// may take, which `.github/bench` measures.
+const SAMPLES: usize = 220_000;
+const PIXELS: usize = 700_000;
 const MACROBLOCKS: usize = 1500;
 
 /// A render to do: a camera path with its settings.
@@ -315,7 +317,7 @@ impl Job {
                 begun,
             } => {
                 if *rows < encoder.source.h {
-                    let to = (*rows + (SAMPLES * 2 / w).max(2) / 2 * 2).min(encoder.source.h);
+                    let to = (*rows + (PIXELS * 2 / w).max(2) / 2 * 2).min(encoder.source.h);
                     for row in (*rows..to).step_by(2) {
                         encoder.source.load_rows(&self.rgb, w, h, row);
                     }
@@ -340,7 +342,7 @@ impl Job {
                 true
             }
             Writer::Png(png) => {
-                let rows = (SAMPLES / 2 / w).max(1);
+                let rows = (PIXELS / 2 / w).max(1);
                 let file = png
                     .get_or_insert_with(|| Png::new(w, h))
                     .step(&self.rgb, rows);

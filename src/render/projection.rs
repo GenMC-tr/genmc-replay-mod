@@ -66,7 +66,8 @@ pub struct Plan {
     /// From the frame's camera to each view's.
     turns: Vec<Mat3>,
     base: Mat3,
-    fov: f32,
+    /// The tangent of half the frame's angle.
+    half: f32,
     width: usize,
     height: usize,
     samples: usize,
@@ -106,7 +107,7 @@ impl Plan {
             views: Vec::new(),
             turns: Vec::new(),
             base,
-            fov: c.fov,
+            half: (c.fov.to_radians() / 2.0).tan(),
             width,
             height,
             samples: aa,
@@ -273,7 +274,7 @@ impl Plan {
                 let ew = w / eyes as f32;
                 let eye = ((x / ew) as usize).min(eyes - 1);
                 let (u, v) = ((x - eye as f32 * ew) / ew, y / h);
-                let half = (self.fov.to_radians() / 2.0).tan();
+                let half = self.half;
                 let d = Vec3::new(
                     (u * 2.0 - 1.0) * half * ew / h,
                     (1.0 - v * 2.0) * half,
@@ -332,9 +333,13 @@ impl Plan {
         Some((view, self.turns[view] * d))
     }
 
-    /// How many pictures' pixels one output row reads: what a row costs.
+    /// What an output row costs, in blended samples; a copied pixel costs a fraction of one.
     pub fn row_cost(&self) -> usize {
-        self.width * self.samples * self.samples
+        if self.plain() && self.samples == 1 {
+            self.width / 3
+        } else {
+            self.width * self.samples * self.samples
+        }
     }
 
     /// Fills output row `y` of `rgb` from the pictures taken.
