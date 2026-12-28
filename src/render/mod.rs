@@ -408,7 +408,12 @@ impl Job {
 
     /// Milliseconds spent and left, by the frames made so far.
     pub fn estimate(&self, now: u64) -> (u64, u64) {
-        let spent = now.saturating_sub(self.started + self.idle);
+        let spent = if self.paused {
+            // `idle` is when the pause began, less the pauses before.
+            self.idle.saturating_sub(self.started)
+        } else {
+            now.saturating_sub(self.started + self.idle)
+        };
         let left = u64::from(self.frames - self.frame.min(self.frames));
         (spent, spent * left / u64::from(self.frame.max(1)))
     }

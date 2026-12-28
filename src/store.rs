@@ -53,6 +53,25 @@ impl Library {
         serde_json::to_vec(self).is_ok_and(|b| write(host, "library.json", &b).is_ok())
     }
 
+    /// The recording's file is gone.
+    pub fn forget(&mut self, id: &str) {
+        self.names.remove(id);
+        self.removed.remove(id);
+        self.markers.remove(id);
+        self.queue.retain(|t| t.recording != id);
+    }
+
+    /// The recording's file has another name.
+    pub fn renamed(&mut self, from: &str, to: &str) {
+        self.names.remove(from);
+        if let Some(markers) = self.markers.remove(from) {
+            self.markers.insert(to.to_owned(), markers);
+        }
+        for task in self.queue.iter_mut().filter(|t| t.recording == from) {
+            task.recording = to.to_owned();
+        }
+    }
+
     pub fn name<'a>(&'a self, id: &'a str) -> &'a str {
         self.names.get(id).map_or(id, String::as_str)
     }
@@ -110,6 +129,12 @@ pub fn short(id: &str) -> String {
 pub fn save_thumbnail(host: &dyn ClientHost, id: &str, rgba: &[u8]) -> Result<(), &'static str> {
     let data = miniz_oxide::deflate::compress_to_vec(rgba, 6);
     write(host, &format!("thumbs/{}.bin", short(id)), &data)
+}
+
+pub fn remove_thumbnail(host: &dyn ClientHost, id: &str) {
+    if let Ok(path) = ConfigPath::new(&format!("thumbs/{}.bin", short(id))) {
+        let _ = host.data_files().delete(&path);
+    }
 }
 
 pub fn load_thumbnail(host: &dyn ClientHost, id: &str) -> Option<Vec<u8>> {
@@ -186,6 +211,18 @@ mod tests {
             (900, CUT_START),
         ];
         assert_eq!(cuts(&m, 1000), [(100, 300), (900, 1000)]);
+    }
+
+    #[test]
+    fn a_renamed_recording_keeps_its_markers() {
+        let mut library = Library::default();
+        library.names.insert("a".into(), "shown".into());
+        library.markers.insert("a".into(), vec![(5, "x".into())]);
+        library.renamed("a", "b");
+        assert_eq!(library.name("b"), "b");
+        assert_eq!(library.markers["b"], [(5, "x".to_owned())]);
+        library.forget("b");
+        assert_eq!(library, Library::default());
     }
 
     #[test]

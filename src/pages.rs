@@ -1,5 +1,6 @@
 //! How each page looks: ReplayMod's overlay, viewer, keyframe editor, render settings and lists.
 
+use crate::manage::{self, MARKS, OPTIONS};
 use crate::state::{
     Act, BAR_H, Eye, Option_, Panel, Replay, State, TIMELINE_MS, keys_rect, part_of, speed_rect,
     time_rect,
@@ -26,7 +27,7 @@ pub fn build(s: &State, host: &dyn ClientHost, size: [f32; 2], mouse: [f32; 2]) 
         }
         if r.job.is_some() {
             if s.panel.is_none() {
-                rendering(&mut p, r);
+                rendering(&mut p, r, host.millis());
             }
         } else {
             overlay(&mut p, s, r, mouse);
@@ -39,10 +40,27 @@ pub fn build(s: &State, host: &dyn ClientHost, size: [f32; 2], mouse: [f32; 2]) 
         Some(Panel::Rename(id)) => {
             form(&mut p, s, "genmc_replay.viewer.rename", Act::Rename(id.clone()));
         }
-        Some(Panel::Remove(id)) => {
-            let text = p.fmt("genmc_replay.viewer.remove.text", &[s.library.name(id).into()]);
+        Some(Panel::Remove(ids)) => {
+            let names = match ids.as_slice() {
+                [id] => format!("\"{}\"", s.library.name(id)),
+                ids => p.fmt("genmc_replay.viewer.several", &[ids.len().to_string()]),
+            };
+            let how = if s.mail.works {
+                "genmc_replay.viewer.remove.file"
+            } else {
+                "genmc_replay.viewer.remove.text"
+            };
+            let lines = [names, p.tr(how)];
             let key = "genmc_replay.viewer.remove";
-            ask(&mut p, key, &[text], Act::Remove(id.clone()));
+            ask(&mut p, key, &lines, Act::Remove(ids.clone()));
+        }
+        Some(Panel::Cut(id)) => cutter(&mut p, s, id),
+        Some(Panel::Settings) => settings(&mut p, host),
+        Some(Panel::Videos) => videos(&mut p, s),
+        Some(Panel::RemoveVideo(name)) => {
+            let lines = [name.clone(), p.tr("genmc_replay.viewer.remove.file")];
+            let key = "genmc_replay.viewer.remove";
+            ask(&mut p, key, &lines, Act::RemoveVideo(name.clone()));
         }
         Some(Panel::Render) => render(&mut p, s),
         Some(Panel::Queue) => queue(&mut p, s),
@@ -54,7 +72,7 @@ pub fn build(s: &State, host: &dyn ClientHost, size: [f32; 2], mouse: [f32; 2]) 
             let text = p.tr("genmc_replay.clear.text");
             ask(&mut p, "genmc_replay.clear", &[text], Act::ClearKeys);
         }
-        Some(Panel::Menu) => menu(&mut p),
+        Some(Panel::Menu) => menu(&mut p, s),
         Some(Panel::CancelRender) => {
             let text = p.tr("genmc_replay.render.cancel.text");
             let key = "genmc_replay.render.cancel";
@@ -300,7 +318,7 @@ fn viewer(p: &mut P, s: &State) {
     let [x, y] = p.panel(wide, h - 8.0, "genmc_replay.viewer");
     let wide = wide - 16.0;
     let row = 32.0;
-    let bottom = h - 4.0 - 48.0;
+    let bottom = h - 4.0 - 70.0;
     let rows = rows(h);
     let listed: Vec<_> = listed(s).collect();
     if listed.is_empty() {
@@ -339,20 +357,31 @@ fn viewer(p: &mut P, s: &State) {
         p.text([x + 54.0, top + 17.0], line, GREY);
         p.items
             .push(Item::Area(rect, Act::Pick(info.id.clone())));
+        let on = s.marked.contains(&info.id);
+        let b = [x + wide - 22.0, top + 6.0, 18.0, 18.0];
+        let tick = if on { "x" } else { "" };
+        p.icon(b, tick, "genmc_replay.viewer.mark", Act::Mark(info.id.clone()));
     }
 
     let id = s.picked.clone().unwrap_or_default();
-    let on = s.picked.is_some();
+    let on = s.picked.is_some() && !s.mail.busy();
+    let some = (on || !s.marked.is_empty()) && !s.mail.busy();
     let cell = ((wide + 4.0) / 5.0).floor();
     let at = |i: usize, line: f32| [x + i as f32 * cell, bottom + line * 22.0, cell - 4.0, 20.0];
     p.named(at(0, 0.0), "genmc_replay.viewer.load", on, Act::Load(id.clone()));
     let rename = Act::AskRename(id.clone());
     p.named(at(1, 0.0), "genmc_replay.viewer.rename", on, rename);
-    p.named(at(2, 0.0), "genmc_replay.viewer.remove", on, Act::AskRemove(id));
-    p.named(at(3, 0.0), "genmc_replay.viewer.folder", true, Act::Folder);
-    let queued = !s.library.queue.is_empty();
-    let act = Act::Open(Panel::Queue);
-    p.named(at(4, 0.0), "genmc_replay.queue", queued, act);
+    let count = s.marked.len();
+    if count > 1 {
+        let text = p.fmt("genmc_replay.viewer.remove.count", &[count.to_string()]);
+        p.button(at(2, 0.0), text, some, Act::AskRemove);
+    } else {
+        p.named(at(2, 0.0), "genmc_replay.viewer.remove", some, Act::AskRemove);
+    }
+    let cut = Act::Open(Panel::Cut(id));
+    p.named(at(3, 0.0), "genmc_replay.cutter", on && s.mail.works, cut);
+    p.named(at(4, 0.0), "genmc_replay.viewer.folder", true, Act::Folder);
+
     let running = !s.recorder.id.is_empty();
     let key = if running {
         "genmc_replay.record.stop"
@@ -361,21 +390,88 @@ fn viewer(p: &mut P, s: &State) {
     };
     let can = running || s.recorder.session.is_some();
     p.named(at(0, 1.0), key, can, Act::Record);
-    if running {
-        let key = if s.recorder.paused {
-            "genmc_replay.render.resume"
-        } else {
-            "genmc_replay.pause"
-        };
-        p.named(at(1, 1.0), key, true, Act::PauseRecording);
+    let key = if s.recorder.paused {
+        "genmc_replay.render.resume"
     } else {
-        p.named(at(1, 1.0), "genmc_replay.viewer.refresh", true, Act::Refresh);
-    }
+        "genmc_replay.pause"
+    };
+    p.named(at(1, 1.0), key, running, Act::PauseRecording);
+    let auto = s.options.auto_record;
+    p.toggle(at(2, 1.0), "genmc_replay.record.auto", auto, Act::AutoRecord);
+    let act = Act::Open(Panel::Queue);
+    p.named(at(3, 1.0), "genmc_replay.queue", true, act);
+    let act = Act::Open(Panel::Videos);
+    p.named(at(4, 1.0), "genmc_replay.videos", true, act);
+
     let pages = listed.len().div_ceil(rows).max(1);
-    p.named(at(2, 1.0), "genmc_replay.previous", s.page > 0, Act::PageBy(-1));
+    p.named(at(0, 2.0), "genmc_replay.previous", s.page > 0, Act::PageBy(-1));
     let more = s.page + 1 < pages;
-    p.named(at(3, 1.0), "genmc_replay.next", more, Act::PageBy(1));
-    p.named(at(4, 1.0), "gui.done", true, Act::Close);
+    p.named(at(1, 2.0), "genmc_replay.next", more, Act::PageBy(1));
+    p.named(at(2, 2.0), "genmc_replay.viewer.refresh", true, Act::Refresh);
+    let act = Act::Open(Panel::Settings);
+    p.named(at(3, 2.0), "genmc_replay.settings", true, act);
+    p.named(at(4, 2.0), "gui.done", true, Act::Close);
+}
+
+/// Every setting of the mod, changed by a press.
+fn settings(p: &mut P, host: &dyn ClientHost) {
+    let w = (p.size[0] - 8.0).min(420.0);
+    let rows = OPTIONS.len().div_ceil(2);
+    let [x, y] = p.panel(w, 50.0 + rows as f32 * 19.0, "genmc_replay.settings");
+    let half = ((w - 12.0) / 2.0).floor();
+    for (i, (key, kind)) in OPTIONS.into_iter().enumerate() {
+        let name = p.tr(&format!("genmc_replay.setting.{key}"));
+        let label = format!("{name}: {}", manage::shown(host, key, kind));
+        let at = [
+            x + (i / rows) as f32 * half,
+            y + (i % rows) as f32 * 19.0,
+            half - 4.0,
+            18.0,
+        ];
+        p.button(at, label, true, Act::Option(i));
+    }
+    let b = [x, y + rows as f32 * 19.0 + 3.0, w - 16.0, 20.0];
+    p.named(b, "gui.done", true, Act::Close);
+}
+
+/// The videos made so far, and the room they take of the mod's.
+fn videos(p: &mut P, s: &State) {
+    let w = 340.0;
+    let most = (((p.size[1] - 90.0) / 21.0) as usize).clamp(1, 12);
+    let count = s.videos.len().min(most);
+    let [x, mut y] = p.panel(w, 76.0 + count as f32 * 21.0, "genmc_replay.videos");
+    let w = w - 16.0;
+    let total: u64 = s.videos.iter().map(|v| v.1).sum();
+    let text = p.fmt("genmc_replay.videos.used", &[bytes(total)]);
+    p.text([x, y], text, GREY);
+    y += 14.0;
+    for (name, size, _) in s.videos.iter().take(most) {
+        p.text([x, y + 5.0], format!("{name}  {}", bytes(*size)), WHITE);
+        let b = [x + w - 60.0, y, 60.0, 18.0];
+        let act = Act::Open(Panel::RemoveVideo(name.clone()));
+        p.named(b, "genmc_replay.viewer.remove", true, act);
+        y += 21.0;
+    }
+    let half = (w - 4.0) / 2.0;
+    let b = [x, y + 4.0, half, 20.0];
+    p.named(b, "genmc_replay.render.folder", true, Act::VideoFolder);
+    let b = [x + half + 4.0, y + 4.0, half, 20.0];
+    p.named(b, "gui.done", true, Act::Close);
+}
+
+fn cutter(p: &mut P, s: &State, id: &str) {
+    let w = 320.0;
+    let h = 22.0 + s.fields.len() as f32 * 21.0 + 58.0;
+    let at = p.panel(w, h, "genmc_replay.cutter");
+    let y = fields(p, s, at, w - 16.0);
+    for (i, key) in ["genmc_replay.cutter.hint", "genmc_replay.cutter.kept"]
+        .into_iter()
+        .enumerate()
+    {
+        let text = p.tr(key);
+        p.text([at[0], y + 1.0 + i as f32 * 11.0], text, GREY);
+    }
+    confirm(p, [at[0], y + 28.0], w - 16.0, Act::Cut(id.to_owned()));
 }
 
 /// The recordings the viewer lists.
@@ -387,7 +483,7 @@ pub fn listed(s: &State) -> impl Iterator<Item = &mod_api::RecordingInfo> {
 
 /// How many recordings a page of the viewer holds.
 pub fn rows(height: f32) -> usize {
-    ((height - 82.0) / 32.0).floor().max(1.0) as usize
+    ((height - 104.0) / 32.0).floor().max(1.0) as usize
 }
 
 fn fields(p: &mut P, s: &State, at: [f32; 2], w: f32) -> f32 {
@@ -501,7 +597,7 @@ fn render(p: &mut P, s: &State) {
     let key = "genmc_replay.render.metadata";
     p.toggle(right(y), key, o.spherical_metadata, set(Option_::Metadata));
     y += 20.0;
-    let third = (w + 4.0) / 3.0;
+    let third = (w + 4.0) / 4.0;
     let turns = [
         ("genmc_replay.render.yaw", o.stabilize_yaw, Option_::Yaw),
         ("genmc_replay.render.pitch", o.stabilize_pitch, Option_::Pitch),
@@ -511,7 +607,20 @@ fn render(p: &mut P, s: &State) {
         let rect = [x + i as f32 * third, y, third - 4.0, 18.0];
         p.toggle(rect, key, on, set(act));
     }
-    y += 24.0;
+    let fov = p.fmt("genmc_replay.render.fov", &[o.spherical_fov.to_string()]);
+    let rect = [x + 3.0 * third, y, third - 4.0, 18.0];
+    p.button(rect, fov, o.method.spherical(), set(Option_::SphericalFov));
+    y += 22.0;
+    let first = s.replay.as_ref().and_then(|r| {
+        let position = r.history.now.position.keys().next();
+        position.max(r.history.now.time.keys().next()).copied()
+    });
+    if let Some(at) = first.filter(|t| *t > 0) {
+        // A video starts at the timeline's start, whatever is there.
+        let text = p.fmt("genmc_replay.render.late", &[exact(at)]);
+        let top = ((p.size[1] - 236.0) / 2.0).max(2.0).floor() + 7.0;
+        p.text([x + 110.0, top], text, YELLOW);
+    }
     let cell = (w + 4.0) / 4.0;
     let acts = [
         ("genmc_replay.render", Act::Render),
@@ -524,7 +633,7 @@ fn render(p: &mut P, s: &State) {
     }
 }
 
-fn rendering(p: &mut P, r: &Replay) {
+fn rendering(p: &mut P, r: &Replay, now: u64) {
     let Some(job) = &r.job else { return };
     let w = 280.0;
     let [x, y] = p.panel(w, 100.0, "genmc_replay.render.paused");
@@ -532,7 +641,9 @@ fn rendering(p: &mut P, r: &Replay) {
     let counts = [job.frame.to_string(), job.frames.to_string()];
     let text = p.fmt("genmc_replay.render.progress", &counts);
     p.text([x, y], text, WHITE);
-    p.text([x, y + 11.0], bytes(job.written), GREY);
+    let [spent, left] = manage::estimate(job.estimate(now));
+    let text = p.fmt("genmc_replay.render.time", &[spent, left]);
+    p.text([x, y + 11.0], format!("{}  {text}", bytes(job.written)), GREY);
     p.fill([x, y + 24.0, w, 8.0], 0xFF30_3340);
     let part = job.frame as f32 / job.frames.max(1) as f32;
     p.fill([x, y + 24.0, w * part, 8.0], GREEN);
@@ -578,6 +689,8 @@ fn queue(p: &mut P, s: &State) {
         p.text([x, y + 5.0], line, WHITE);
         let b = [x + w - 20.0, y, 20.0, 18.0];
         p.icon(b, "x", "genmc_replay.remove", Act::Dequeue(i));
+        let b = [x + w - 42.0, y, 20.0, 18.0];
+        p.icon(b, ">", "genmc_replay.queue.one", Act::RenderOne(i));
         y += 21.0;
     }
     let half = (w - 4.0) / 2.0;
@@ -597,8 +710,10 @@ fn presets(p: &mut P, s: &State) {
     for name in r.project.presets.keys().take(8) {
         p.text([x, y + 5.0], name, WHITE);
         let at = |i: f32, w2: f32| [x + w - i, y, w2, 18.0];
+        let rename = Act::PresetRename(name.clone());
+        p.icon(at(174.0, 20.0), "R", "genmc_replay.viewer.rename", rename);
         let load = Act::PresetLoad(name.clone());
-        p.named(at(152.0, 50.0), "genmc_replay.viewer.load", true, load);
+        p.named(at(152.0, 50.0), "genmc_replay.presets.load", true, load);
         let copy = Act::PresetCopy(name.clone());
         p.named(at(100.0, 56.0), "genmc_replay.copy", true, copy);
         let remove = Act::PresetRemove(name.clone());
@@ -648,7 +763,9 @@ fn players(p: &mut P, s: &State) {
     p.named(b, "gui.done", true, Act::Close);
 }
 
-fn menu(p: &mut P) {
+fn menu(p: &mut P, s: &State) {
+    let id = s.replay.as_ref().map(|r| r.id.clone()).unwrap_or_default();
+    let mark = |i: usize| (MARKS[i].0, Act::Marker(Some(MARKS[i].1.into())));
     let entries = [
         ("genmc_replay.eye.free", Act::FreeCamera),
         ("genmc_replay.eye.player", Act::PlayerView),
@@ -660,9 +777,13 @@ fn menu(p: &mut P) {
         ("genmc_replay.path.preview", Act::TogglePath),
         ("genmc_replay.sync", Act::Sync(false)),
         ("genmc_replay.clear", Act::Open(Panel::Clear)),
-        ("genmc_replay.cut.start", Act::Marker(Some(CUT_START.into()))),
-        ("genmc_replay.cut.end", Act::Marker(Some(CUT_END.into()))),
+        mark(0),
+        mark(1),
+        mark(2),
+        ("genmc_replay.cutter", Act::Open(Panel::Cut(id))),
         ("genmc_replay.queue", Act::Open(Panel::Queue)),
+        ("genmc_replay.videos", Act::Open(Panel::Videos)),
+        ("genmc_replay.settings", Act::Open(Panel::Settings)),
         ("genmc_replay.viewer", Act::Open(Panel::Viewer)),
         ("genmc_replay.hide", Act::Hide),
         ("genmc_replay.key.delete", Act::DeleteSelected),
@@ -681,7 +802,8 @@ fn menu(p: &mut P) {
             cell - 4.0,
             19.0,
         ];
-        p.named(at, key, true, act);
+        let on = s.mail.works || !matches!(act, Act::Open(Panel::Cut(_)));
+        p.named(at, key, on, act);
     }
     let b = [x, y + rows * 21.0 + 2.0, w - 16.0, 20.0];
     p.named(b, "gui.cancel", true, Act::Close);

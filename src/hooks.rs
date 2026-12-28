@@ -2,7 +2,8 @@
 
 use crate::camera::{DEGREES_PER_MOTION, Keys, ahead};
 use crate::render::projection::Camera;
-use crate::state::{self, Act, Eye, Options, Panel, Replay};
+use crate::mail::Want;
+use crate::state::{self, Act, Eye, Options, Panel, Preview, Replay};
 use crate::store::{self, Library, Project};
 use crate::timeline::{Interpolator, Pose, Row};
 use crate::ui::{self, clock, fill, translate};
@@ -40,6 +41,8 @@ impl ReplayMode {
             ("record.server", d.record_server),
             ("record.indicator", d.indicator),
             ("record.notifications", d.notifications),
+            ("record.ask_name", d.ask_name),
+            ("record.stats", d.stats),
             ("replay.chat", d.show_chat),
             ("replay.path_preview", d.path_preview),
             ("replay.auto_sync", d.auto_sync),
@@ -159,7 +162,13 @@ impl ReplayMode {
 
     pub(crate) fn on_login(&self, host: &dyn ClientHost, _: &ClientPlayerLoggingInEvent) {
         if host.replay_state().is_none() {
-            self.state().recorder.session = Some(false);
+            let mut s = self.state();
+            s.recorder.session = Some(false);
+            // Playing now: no render waits for a replay to open.
+            if s.request == 0 {
+                s.queue_running = false;
+            }
+            s.ask_name = None;
         }
     }
 
@@ -197,8 +206,17 @@ impl ReplayMode {
             s.library = library;
             s.settings = s.library.settings.clone();
             self.read_options(host, s);
+            s.mail.send(host, Want::Hello);
         }
         self.watch_recording(host, s);
+        self.read_mail(host, s);
+        self.offer_name(host, s);
+        if s.replay.is_none() {
+            // Buttons of the game's menus, where no frame of the mod's own screen is drawn.
+            for act in std::mem::take(&mut s.pending) {
+                self.act(host, s, act);
+            }
+        }
         let viewer = host.consume_click(ID, "viewer");
         let record = host.consume_click(ID, "record");
         let marker = host.consume_click(ID, "marker");
@@ -211,7 +229,7 @@ impl ReplayMode {
                 host.mod_screen_open(ID);
             }
         } else {
-            if viewer && host.mod_screen_open(ID) {
+            if viewer && Self::open_screen(host) {
                 s.refresh = true;
                 s.close_panel();
             }
@@ -225,7 +243,13 @@ impl ReplayMode {
         if s.refresh {
             s.refresh = false;
             s.recordings = host.recordings();
-            s.page = 0;
+            let last = s.recordings.len().saturating_sub(1) / s.rows.max(1);
+            s.page = s.page.min(last);
+            let there: std::collections::BTreeSet<_> = s.recordings.iter().map(|r| &r.id).collect();
+            s.marked.retain(|id| there.contains(id));
+            if s.picked.as_ref().is_some_and(|id| !there.contains(id)) {
+                s.picked = None;
+            }
         }
         let listing = s.replay.is_none() || s.panel == Some(Panel::Viewer);
         if listing && host.mod_screen() == Some(ID) {
@@ -296,6 +320,10 @@ impl ReplayMode {
             }
         }
         s.replay = None;
+        if s.request == 0 {
+            // Not the queue's own change of replays: nothing may start to render later.
+            s.queue_running = false;
+        }
         s.close_panel();
         s.pending.clear();
         s.items.clear();
@@ -485,7 +513,7 @@ impl ReplayMode {
         let s = &mut *guard;
         if let Some(field) = s.focus.and_then(|i| s.fields.get_mut(i))
             && !event.c.is_control()
-            && field.text.chars().count() < 80
+            && field.text.chars().count() < 240
         {
             field.text.push(event.c);
         }
@@ -543,6 +571,7 @@ impl ReplayMode {
                 let act = match &s.panel {
                     Some(Panel::Rename(id)) => Act::Rename(id.clone()),
                     Some(Panel::Presets) => Act::PresetSave,
+                    Some(Panel::Cut(id)) => Act::Cut(id.clone()),
                     Some(Panel::Render) => Act::Render,
                     Some(Panel::Key(..) | Panel::EditMarker(_)) => Act::Save,
                     _ => Act::Nothing,
@@ -569,6 +598,9 @@ impl ReplayMode {
     pub(crate) fn on_camera(&self, host: &dyn ClientHost, event: &mut CameraPoseEvent<'_>) {
         let mut guard = self.state();
         let s = &mut *guard;
+        if s.replay.is_none() {
+            return;
+        }
         let partial = event.partial;
         s.game_view = Some((*event.position, event.yaw, event.pitch));
         let game = (
@@ -780,11 +812,15 @@ impl ReplayMode {
 
     pub(crate) fn on_hud_drawn(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         let s = self.state();
-        if s.replay.is_some() || !s.options.indicator {
+        if s.replay.is_some() {
             return;
         }
-        let status = host.recording_status();
-        if !status.active {
+        let r = &s.recorder;
+        let d = &mut *event.draw;
+        if s.options.stats {
+            d.text(&s.stats.text, [6.0, 18.0], ui::GREY, true);
+        }
+        if !r.active || !s.options.indicator {
             return;
         }
         let (key, color) = if s.recorder.paused {
@@ -792,8 +828,7 @@ impl ReplayMode {
         } else {
             ("genmc_replay.recording", ui::RED)
         };
-        let text = format!("{} {}", translate(host, key), clock(status.elapsed_ms));
-        let d = &mut *event.draw;
+        let text = format!("{} {}", translate(host, key), clock(r.elapsed));
         d.fill([6.0, 6.0, 7.0, 7.0], color);
         d.text(&text, [17.0, 6.0], ui::WHITE, true);
     }
@@ -803,19 +838,24 @@ impl ReplayMode {
         if host.mod_screen() != Some(ID) {
             return;
         }
-        let s = self.state();
-        let Some(r) = s.replay.as_ref().filter(|r| !r.rendering()) else {
+        let mut guard = self.state();
+        let s = &mut *guard;
+        let (shown, interpolator) = (s.options.path_preview, s.options.interpolator);
+        let Some(r) = s.replay.as_mut().filter(|r| !r.rendering()) else {
             return;
         };
-        if !s.options.path_preview || s.want_thumbnail || r.playing.is_some() {
+        if !shown || s.want_thumbnail || r.playing.is_some() {
             return;
         }
-        let path = r.history.now.path(s.options.interpolator);
+        r.preview(interpolator);
+        let Some(Preview { path, lines: parts, .. }) = &r.preview else {
+            return;
+        };
         let mut lines = Vec::new();
         let mut line = |a: [f64; 3], b: [f64; 3], color, width| {
             lines.push(WorldLine::new(a, b, color, width, WorldDepth::Tested));
         };
-        for part in path.lines(300) {
+        for part in parts {
             for pair in part.windows(2) {
                 line(pair[0], pair[1], 0xFFFF_3030, 2.0);
             }

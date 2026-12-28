@@ -13,6 +13,8 @@
 mod camera;
 mod commands;
 mod hooks;
+mod mail;
+mod manage;
 mod pages;
 mod render;
 mod state;
@@ -33,7 +35,8 @@ use mod_api::{
     ReplayClosedEvent, ReplayError, ReplayMarker, ReplayOpenFailedEvent, ReplayOpenedEvent,
     ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
     ScreenMouseButtonReleasedPreEvent, ScreenMouseDraggedPreEvent, ScreenMouseScrolledPreEvent,
-    ScreenRenderPostEvent, ScreenTransparentBackgroundEvent, ScreenshotError, ScreenshotEvent,
+    ScreenRenderPostEvent, ScreenTransparentBackgroundEvent, ScreenWidgetClickEvent,
+    ScreenWidgetsEvent, ScreenshotError, ScreenshotEvent,
     SettingChangedEvent, SubmitCustomGeometryEvent, Text,
 };
 use render::projection::MAX_TILES;
@@ -136,6 +139,8 @@ impl ReplayMode {
             record_server: on("record.server", d.record_server),
             indicator: on("record.indicator", d.indicator),
             notifications: on("record.notifications", d.notifications),
+            ask_name: on("record.ask_name", d.ask_name),
+            stats: on("record.stats", d.stats),
             max_minutes: number("record.max_minutes"),
             max_mb: number("record.max_mb"),
             vanilla_camera: choice("replay.camera") == 1,
@@ -188,6 +193,9 @@ impl ReplayMode {
         let id = std::mem::take(&mut s.recorder.id);
         let markers = std::mem::take(&mut s.recorder.markers);
         s.recorder.paused = false;
+        if !id.is_empty() {
+            s.ask_name = Some(id.clone());
+        }
         if !id.is_empty() && !markers.is_empty() {
             s.library.markers.insert(id, markers);
             s.library.save(host);
@@ -220,6 +228,9 @@ impl ReplayMode {
             s.refresh = true;
         }
         s.recorder.finalizing = status.finalizing;
+        s.recorder.active = status.active;
+        s.recorder.elapsed = status.elapsed_ms;
+        s.recorder.bytes = status.bytes;
         if s.replay.is_some() || host.replay_state().is_some() {
             return;
         }
@@ -599,7 +610,7 @@ impl ReplayMode {
                 s.library.queue.remove(0);
                 s.library.save(host);
             }
-            if !s.library.queue.is_empty() {
+            if !s.library.queue.is_empty() && !std::mem::take(&mut s.queue_once) {
                 return self.next_in_queue(host, s);
             }
             s.queue_running = false;
@@ -666,6 +677,11 @@ impl ReplayMode {
         match &panel {
             Panel::Viewer => s.refresh = true,
             Panel::Players => self.list_players(host, s),
+            Panel::Videos => self.list_videos(host, s),
+            Panel::Cut(id) => {
+                s.fields = Self::cut_fields(s, id);
+                s.focus = Some(0);
+            }
             Panel::Presets => {
                 s.fields = vec![field("genmc_replay.presets.name", String::new())];
                 s.focus = Some(0);
@@ -720,7 +736,7 @@ impl ReplayMode {
         s.panel = Some(panel);
         if host.mod_screen() != Some(ID) {
             s.hidden = false;
-            host.mod_screen_open(ID);
+            Self::open_screen(host);
         }
     }
 
@@ -827,23 +843,30 @@ impl ReplayMode {
                 }];
                 s.focus = Some(0);
             }
-            Act::AskRemove(id) => self.open_panel(host, s, Panel::Remove(id)),
+            Act::Mark(id) => {
+                if !s.marked.remove(&id) {
+                    s.marked.insert(id);
+                }
+            }
+            Act::AskRemove => {
+                let ids = Self::chosen(s);
+                self.open_panel(host, s, Panel::Remove(ids));
+            }
+            Act::Cut(id) => self.cut(host, s, id),
+            Act::Option(i) => self.change_option(host, s, i),
+            Act::AutoRecord => {
+                self.change_option(host, s, 0);
+                if s.options.auto_record && s.recorder.session == Some(true) {
+                    // Turned on in a world: it is recorded from now on.
+                    s.recorder.session = Some(false);
+                }
+            }
+            Act::RemoveVideo(name) => self.remove_video(host, s, &name),
             Act::Rename(id) => {
                 let name = s.field(0).trim().to_owned();
-                if name.is_empty() || name == id {
-                    s.library.names.remove(&id);
-                } else {
-                    s.library.names.insert(id, name);
-                }
-                s.library.save(host);
-                self.open_panel(host, s, Panel::Viewer);
+                self.rename(host, s, id, name);
             }
-            Act::Remove(id) => {
-                s.library.removed.insert(id);
-                s.library.save(host);
-                s.picked = None;
-                self.open_panel(host, s, Panel::Viewer);
-            }
+            Act::Remove(ids) => self.remove(host, s, ids),
             Act::PageBy(by) => {
                 let pages = pages::listed(s).count().div_ceil(s.rows.max(1)).max(1);
                 s.page = s.page.saturating_add_signed(by as isize).min(pages - 1);
@@ -882,10 +905,20 @@ impl ReplayMode {
             }
             Act::Open(panel) => self.open_panel(host, s, panel),
             Act::Close => {
-                let back = matches!(s.panel, Some(Panel::Rename(_) | Panel::Remove(_)));
+                let back = match s.panel {
+                    Some(Panel::Rename(_) | Panel::Remove(_)) => Some(Panel::Viewer),
+                    Some(Panel::RemoveVideo(_)) => Some(Panel::Videos),
+                    // In a replay these are opened from its menu.
+                    Some(Panel::Cut(_) | Panel::Settings | Panel::Videos | Panel::Queue)
+                        if s.replay.is_none() =>
+                    {
+                        Some(Panel::Viewer)
+                    }
+                    _ => None,
+                };
                 s.close_panel();
-                if back {
-                    s.panel = Some(Panel::Viewer);
+                if back.is_some() {
+                    s.panel = back;
                 } else if s.replay.is_none() {
                     host.mod_screen_close(ID);
                 }
@@ -916,7 +949,19 @@ impl ReplayMode {
                     s.library.save(host);
                 }
             }
-            Act::RenderQueue => self.next_in_queue(host, s),
+            Act::RenderQueue => {
+                s.queue_once = false;
+                self.next_in_queue(host, s);
+            }
+            Act::RenderOne(i) => {
+                if i < s.library.queue.len() {
+                    let task = s.library.queue.remove(i);
+                    s.library.queue.insert(0, task);
+                    s.library.save(host);
+                    s.queue_once = true;
+                    self.next_in_queue(host, s);
+                }
+            }
             Act::Set(option) => self.set_option(s, option),
             Act::Render | Act::Still | Act::Enqueue => {
                 if s.rendering() {
@@ -984,6 +1029,9 @@ impl ReplayMode {
                     Some(_) => None,
                     None => Some(0x00_FF00),
                 }
+            }
+            Option_::SphericalFov => {
+                o.spherical_fov = after(&[360, 270, 240, 180, 120], o.spherical_fov);
             }
             Option_::AntiAliasing => o.anti_aliasing = after(&[1, 2, 4, 8], o.anti_aliasing),
         }
@@ -1176,6 +1224,15 @@ impl ReplayMode {
                     self.edited(host, r);
                 }
             }
+            Act::PresetRename(from) => {
+                let to = s.fields.first().map_or("", |f| f.text.trim()).to_owned();
+                if to.is_empty() || r.project.presets.contains_key(&to) {
+                    say = Some("genmc_replay.error.exists");
+                } else if let Some(t) = r.project.presets.remove(&from) {
+                    r.project.presets.insert(to, t);
+                    self.edited(host, r);
+                }
+            }
             Act::PresetLoad(name) => {
                 if let Some(t) = r.project.presets.get(&name).cloned() {
                     r.history.edit(|now| *now = t);
@@ -1269,6 +1326,14 @@ impl ReplayMode {
 
     /// Everything that happens once a frame.
     fn frame(&self, host: Host<'_>, s: &mut State) {
+        if s.options.stats {
+            let recorder = &s.recorder;
+            s.stats.frame(host.millis(), recorder.active, recorder.bytes);
+        }
+        if s.replay.is_none() && s.pending.is_empty() && s.message.is_none() {
+            // Ordinary play: nothing to do.
+            return;
+        }
         let now = host.millis();
         if s.message
             .as_ref()
@@ -1429,6 +1494,16 @@ impl Hooks for ReplayMode {
         if let Some(job) = self.state().replay.as_mut().and_then(|r| r.job.as_mut()) {
             job.work();
         }
+    }
+    fn screen_widgets(&self, host: &dyn ClientHost, event: &mut ScreenWidgetsEvent<'_>) {
+        self.on_widgets(host, event);
+    }
+    fn screen_widget_click(
+        &self,
+        _: &dyn ClientHost,
+        event: &mut ScreenWidgetClickEvent<'_>,
+    ) -> Option<bool> {
+        self.on_widget_click(event.id)
     }
     fn screenshot(&self, host: &mut dyn ClientHost, event: &mut ScreenshotEvent<'_>) -> Flow {
         self.on_picture(host, event)

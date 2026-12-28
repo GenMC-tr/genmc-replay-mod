@@ -1,11 +1,14 @@
 //! What the mod keeps between hooks, and the clicks and keys that change it.
 
 use crate::camera::Flight;
+use crate::mail::Mail;
+use crate::manage::Stats;
 use crate::render::Job;
 use crate::render::settings::Settings;
 use crate::store::{Library, Project, cuts};
-use crate::timeline::{History, Interpolator, Path, Row};
+use crate::timeline::{History, Interpolator, Path, Row, Timeline};
 use crate::ui::{Item, Rect, inside};
+use std::collections::{BTreeMap, BTreeSet};
 use mod_api::{HudMode, RecordingInfo, ReplayMarker};
 
 /// How long the keyframe timeline is: ReplayMod's half an hour.
@@ -32,9 +35,16 @@ pub enum Act {
     Pick(String),
     Load(String),
     AskRename(String),
-    AskRemove(String),
+    /// Ticks a recording for the buttons that take several.
+    Mark(String),
+    AskRemove,
     Rename(String),
-    Remove(String),
+    Remove(Vec<String>),
+    /// Makes new recordings of this one, by the fields.
+    Cut(String),
+    /// Changes the mod's setting of this number.
+    Option(usize),
+    AutoRecord,
     PageBy(i32),
     Refresh,
     Folder,
@@ -78,6 +88,7 @@ pub enum Act {
     Save,
     NextInterpolator,
     PresetSave,
+    PresetRename(String),
     PresetLoad(String),
     PresetRemove(String),
     PresetCopy(String),
@@ -91,10 +102,13 @@ pub enum Act {
     Still,
     Enqueue,
     Dequeue(usize),
+    /// Renders one of the queue and stops.
+    RenderOne(usize),
     RenderQueue,
     PauseRender,
     CancelRender,
     VideoFolder,
+    RemoveVideo(String),
 }
 
 /// A render setting changed by a button.
@@ -113,6 +127,7 @@ pub enum Option_ {
     CameraPath,
     Chroma,
     AntiAliasing,
+    SphericalFov,
 }
 
 /// A page over the replay or the viewer.
@@ -120,7 +135,11 @@ pub enum Option_ {
 pub enum Panel {
     Viewer,
     Rename(String),
-    Remove(String),
+    Remove(Vec<String>),
+    Cut(String),
+    Settings,
+    Videos,
+    RemoveVideo(String),
     Render,
     Queue,
     Key(Row, u32),
@@ -194,6 +213,16 @@ pub struct Replay {
     /// Where a seek was asked to and not yet reported.
     pub seeking: Option<u32>,
     pub players: Vec<(u32, String)>,
+    /// The path as it was last drawn, kept while the keyframes stay the same.
+    pub preview: Option<Preview>,
+}
+
+/// The camera path in lines, and what it was made from.
+pub struct Preview {
+    pub timeline: Timeline,
+    pub interpolator: Interpolator,
+    pub path: Path,
+    pub lines: Vec<Vec<[f64; 3]>>,
 }
 
 impl Replay {
@@ -226,6 +255,7 @@ impl Replay {
             hud_before: HudMode::AllVisible,
             seeking: None,
             players: Vec::new(),
+            preview: None,
         }
     }
 
@@ -242,6 +272,25 @@ impl Replay {
     pub fn rendering(&self) -> bool {
         self.job.is_some()
     }
+
+    /// The path as it is drawn over the world.
+    pub fn preview(&mut self, interpolator: Interpolator) -> &Preview {
+        let now = &self.history.now;
+        if self
+            .preview
+            .as_ref()
+            .is_none_or(|p| p.interpolator != interpolator || p.timeline != *now)
+        {
+            let path = now.path(interpolator);
+            self.preview = Some(Preview {
+                timeline: now.clone(),
+                interpolator,
+                lines: path.lines(300),
+                path,
+            });
+        }
+        self.preview.as_ref().expect("made above")
+    }
 }
 
 /// What a session's recording is doing on the mod's behalf.
@@ -252,6 +301,10 @@ pub struct Recorder {
     pub id: String,
     pub paused: bool,
     pub finalizing: bool,
+    /// As the last tick had it: asked once a tick rather than every frame.
+    pub active: bool,
+    pub elapsed: u64,
+    pub bytes: u64,
     pub markers: Vec<(u32, String)>,
 }
 
@@ -263,6 +316,8 @@ pub struct Options {
     pub record_server: bool,
     pub indicator: bool,
     pub notifications: bool,
+    pub ask_name: bool,
+    pub stats: bool,
     pub max_minutes: u64,
     pub max_mb: u64,
     pub vanilla_camera: bool,
@@ -286,6 +341,8 @@ impl Default for Options {
             record_server: true,
             indicator: true,
             notifications: true,
+            ask_name: true,
+            stats: false,
             max_minutes: 0,
             max_mb: 0,
             vanilla_camera: false,
@@ -318,8 +375,15 @@ pub struct State {
     pub page: usize,
     pub rows: usize,
     pub picked: Option<String>,
+    pub marked: BTreeSet<String>,
+    pub mail: Mail,
+    /// The recording just made, to be named at the title.
+    pub ask_name: Option<String>,
+    /// Rendered videos: folder, bytes and files.
+    pub videos: Vec<(String, u64, usize)>,
+    pub stats: Stats,
     /// Recordings whose thumbnail is on the graphics card, or was looked for in vain.
-    pub thumbs: std::collections::BTreeMap<String, bool>,
+    pub thumbs: BTreeMap<String, bool>,
     pub replay: Option<Replay>,
     pub request: u32,
     /// The player closed the replay's interface to see the picture alone.
@@ -348,6 +412,8 @@ pub struct State {
     pub want_thumbnail: bool,
     /// The render queue is being worked through.
     pub queue_running: bool,
+    /// The queue stops after the render at hand.
+    pub queue_once: bool,
     /// The flight control held down.
     pub flying: [i8; 3],
     /// When and where the left button or a finger went down, and how far it moved since.
