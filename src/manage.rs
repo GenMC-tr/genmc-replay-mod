@@ -333,7 +333,7 @@ impl ReplayMode {
                 }
                 s.thumbs.remove(&recording);
                 s.marked.remove(&recording);
-                self.tell(host, s, "genmc_replay.viewer.renamed", &[to.clone()]);
+                self.tell(host, s, "genmc_replay.viewer.renamed", std::slice::from_ref(&to));
                 s.picked = Some(to);
             }
             Want::Edit { .. } => {
