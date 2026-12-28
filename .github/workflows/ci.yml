@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install FFmpeg, which the tests check the video encoder against
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Read the pinned SDK build
+        run: python3 -c 'import tomllib; print("SDK=" + tomllib.load(open("Cargo.toml", "rb"))["package"]["metadata"]["horizon"]["sdk"])' >> "$GITHUB_ENV"
+      - name: Cache cargo-horizon-mod
+        id: tool
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-horizon-mod
+          key: cargo-horizon-mod-${{ env.SDK }}
+      - name: Install cargo-horizon-mod for the pinned SDK build
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/horizon-rust/horizon --rev "$SDK" cargo-horizon-mod
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Build the package
+        run: cargo horizon-mod build --wasm
+      - name: Test
+        run: cargo test
+      - name: Check the package
+        run: cargo horizon-mod check target/horizon-mod/genmc_replay.hmod
+      - name: Lints
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Write the launcher's index entry
+        run: python3 scripts/index.py target/horizon-mod/genmc_replay.hmod "v$(python3 -c 'import tomllib; print(tomllib.load(open("horizon-mod.toml", "rb"))["version"])')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genmc_replay
+          path: |
+            target/horizon-mod/genmc_replay.hmod
+            genmc-index.json
+            SHA256SUMS
+            Cargo.lock
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "GenMC Replay ${GITHUB_REF_NAME#v}"
+          --notes-file CHANGELOG.md target/horizon-mod/genmc_replay.hmod genmc-index.json SHA256SUMS

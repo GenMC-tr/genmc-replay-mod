@@ -1,0 +1,25 @@
+[package]
+name = "mod-genmc-replay"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "GenMC Replay: record, replay, fly the camera and render videos in the game."
+repository = "https://github.com/GenMC-tr/genmc-replay-mod"
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+glam = { version = "0.30", features = ["std"] }
+miniz_oxide = { version = "0.8", features = ["with-alloc"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.151"
+
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev]
+opt-level = 2
+
+# The SDK build this mod is made for: the game GenMC PC Launcher installs (26.4.1, nightly 0ee5716).
+[package.metadata.horizon]
+sdk = "0ee5716f88bfaa425dfff7755b64244b5e99f17d"

@@ -1,0 +1,11 @@
+id = "genmc_replay"
+name = "GenMC Replay"
+version = "1.0.0"
+description = "Oyunu kaydet, tekrar izle, kamerayı uçur ve MP4 video oluştur. / Record, replay, fly the camera and render MP4 videos."
+authors = ["GenMC", "ReplayMod contributors"]
+license = "GPL-3.0-or-later"
+homepage = "https://github.com/GenMC-tr/genmc-replay-mod"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+wasm_memory_mib = 3072
