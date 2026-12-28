@@ -7,6 +7,9 @@
 //! Copyright (C) 2026 GenMC and contributors. Copyright (C) the ReplayMod contributors.
 //! This program is free software under the GNU General Public License, version 3 or later.
 
+// Pixels and blocks read best by index, and as_chunks is newer than the pinned toolchain's lints.
+#![allow(clippy::needless_range_loop, unknown_lints, clippy::chunks_exact_to_as_chunks)]
+
 mod camera;
 mod commands;
 mod hooks;

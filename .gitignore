@@ -1,5 +1,7 @@
-/target
+target
 /.horizon
 /mod.wasm
 /genmc-index.json
 /SHA256SUMS
+/dist
+/bench/Cargo.lock

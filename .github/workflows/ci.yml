@@ -46,6 +46,14 @@ jobs:
         run: cargo horizon-mod build --wasm
       - name: Test
         run: cargo test
+      - name: Install Wasmtime, which the game runs mods with
+        uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Time a render's calls in WebAssembly
+        working-directory: bench
+        run: |
+          rustup target add wasm32-wasip1
+          cargo build --release --target wasm32-wasip1
+          wasmtime run target/wasm32-wasip1/release/bench.wasm
       - name: Check the package
         run: cargo horizon-mod check target/horizon-mod/genmc_replay.hmod
       - name: Lints
