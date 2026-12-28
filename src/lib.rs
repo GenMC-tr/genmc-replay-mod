@@ -32,6 +32,7 @@ use mod_api::{
     ScreenRenderPostEvent, ScreenTransparentBackgroundEvent, ScreenshotError, ScreenshotEvent,
     SettingChangedEvent, SubmitCustomGeometryEvent, Text,
 };
+use render::projection::MAX_TILES;
 use render::settings::{Method, Preset};
 use render::{Ask, Job, Task};
 use state::{Act, Eye, Field, Option_, Panel, Playing, Replay, State};
@@ -140,6 +141,8 @@ impl ReplayMode {
             auto_sync: on("replay.auto_sync", d.auto_sync),
             show_ips: on("replay.show_ips", d.show_ips),
             skip_cuts: on("replay.skip_cuts", d.skip_cuts),
+            touch: on("replay.touch", d.touch),
+            low_memory: on("render.low_memory", d.low_memory),
         };
         if let Some(r) = &mut s.replay {
             r.flight.controller = if s.options.vanilla_camera {
@@ -550,7 +553,8 @@ impl ReplayMode {
         if !task.settings.hud {
             host.set_hud_mode(HudMode::AllHidden);
         }
-        r.job = Some(Job::new(task, host.millis()));
+        let tiles = if s.options.low_memory { 1 } else { MAX_TILES };
+        r.job = Some(Job::new(task, tiles, host.millis()));
     }
 
     /// Writes the files a job made; false when that failed and the job had to end.
@@ -789,7 +793,12 @@ impl ReplayMode {
 
     fn act(&self, host: Host<'_>, s: &mut State, act: Act) {
         match act {
-            Act::SpeedBar | Act::Timeline | Act::Keys | Act::Scroll | Act::Nothing => {}
+            Act::SpeedBar
+            | Act::Timeline
+            | Act::Keys
+            | Act::Scroll
+            | Act::Fly(_)
+            | Act::Nothing => {}
             Act::Focus(i) => s.focus = Some(i),
             Act::Pick(id) => {
                 let now = host.millis();

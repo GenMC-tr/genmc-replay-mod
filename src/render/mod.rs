@@ -103,6 +103,7 @@ pub struct Job {
     /// Time spent paused, which doesn't count toward the estimate.
     pub idle: u64,
     path: Path,
+    tiles: usize,
     phase: Phase,
     /// The frame's camera, once the game has placed it.
     base: Option<Camera>,
@@ -116,7 +117,7 @@ pub struct Job {
 }
 
 impl Job {
-    pub fn new(task: Task, now: u64) -> Self {
+    pub fn new(task: Task, tiles: usize, now: u64) -> Self {
         let s = &task.settings;
         let (w, h) = (s.width as usize, s.height as usize);
         let writer = match s.preset {
@@ -133,6 +134,7 @@ impl Job {
         };
         Self {
             path: task.timeline.path(task.interpolator),
+            tiles,
             frames: task.frames(),
             frame: 0,
             paused: false,
@@ -166,11 +168,6 @@ impl Job {
         self.phase != Phase::Done
     }
 
-    /// Whether the picture about to be drawn may end up in the video.
-    pub fn exposing(&self) -> bool {
-        matches!(self.phase, Phase::Settle(_) | Phase::Shot)
-    }
-
     pub fn done(&self) -> bool {
         self.phase == Phase::Done && self.files.is_empty()
     }
@@ -182,7 +179,7 @@ impl Job {
         let window = window.map(|v| v.max(1) as usize);
         let plan = self
             .plan
-            .get_or_insert_with(|| Plan::new(settings, base, window));
+            .get_or_insert_with(|| Plan::new(settings, base, window, self.tiles));
         plan.views[self.shots.len().min(plan.views.len() - 1)]
     }
 
@@ -465,7 +462,7 @@ mod tests {
 
     /// Plays the game's part: seeks at once, draws a frame, answers pictures.
     fn run(task: Task) -> Vec<File> {
-        let mut job = Job::new(task, 0);
+        let mut job = Job::new(task, projection::MAX_TILES, 0);
         let mut clock = 0;
         let mut files = Vec::new();
         for _ in 0..100_000 {

@@ -14,7 +14,8 @@ const EYE: f64 = 0.0325;
 /// ReplayMod's stereoscopic eye offset.
 const STEREO_EYE: f64 = 0.07;
 const SECTORS: usize = 8;
-const MAX_TILES: usize = 4;
+/// The most pictures along each side of one frame.
+pub const MAX_TILES: usize = 4;
 
 /// A camera in the game's terms, in degrees.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -83,7 +84,8 @@ const FACES: [(Vec3, Vec3, Vec3); 6] = [
 
 impl Plan {
     /// The pictures a frame of `settings` seen from `camera` needs of a `window` in pixels.
-    pub fn new(settings: &Settings, camera: Camera, window: [usize; 2]) -> Self {
+    /// A flat frame takes at most `tiles` by `tiles` of them.
+    pub fn new(settings: &Settings, camera: Camera, window: [usize; 2], tiles: usize) -> Self {
         let (width, height) = (settings.width as usize, settings.height as usize);
         let mut c = camera;
         if settings.method.spherical() || settings.method == Method::Cubic {
@@ -121,7 +123,7 @@ impl Plan {
                 // The rows of the window one picture of this shape can use.
                 let rows = window[1] as f32 * (aspect / shape).min(1.0);
                 let n = ((height * aa) as f32 / rows - 0.02).ceil() as usize;
-                let n = n.clamp(1, MAX_TILES);
+                let n = n.clamp(1, tiles);
                 if n == 1 {
                     // A window finer than the frame is averaged, not skipped over.
                     plan.samples = aa.max((rows / height as f32).round() as usize).clamp(1, 8);
@@ -436,7 +438,7 @@ mod tests {
     }
 
     fn render(settings: &Settings, c: Camera, window: [usize; 2]) -> (Plan, Vec<u8>) {
-        let plan = Plan::new(settings, c, window);
+        let plan = Plan::new(settings, c, window, MAX_TILES);
         let shots: Vec<Shot> = plan.views.iter().map(|v| shoot(v, window)).collect();
         let mut rgb = vec![0; (settings.width * settings.height * 3) as usize];
         for y in 0..settings.height as usize {
@@ -555,7 +557,7 @@ mod tests {
             height: 90,
             ..Settings::default()
         };
-        let plan = Plan::new(&s, CAMERA, [160, 90]);
+        let plan = Plan::new(&s, CAMERA, [160, 90], MAX_TILES);
         let [a, b] = [0, 1].map(|i| DVec3::from_array(plan.views[i].position));
         assert!(((a - b).length() - 2.0 * STEREO_EYE).abs() < 1e-6);
     }

@@ -12,6 +12,9 @@ bir eklenti kurmak gerekmez: MP4 kodlayıcı modun içindedir.
 2. Elle kurmak için [son sürümden](https://github.com/GenMC-tr/genmc-replay-mod/releases/latest) `genmc_replay.hmod`
    dosyasını indir, oyun klasöründeki `horizon-mods` klasörüne koy ve oyunda **Seçenekler > Modlar** sayfasında aç.
 
+**Android:** dokunmatik ön izleme aynı kaynaktan derlenir, ancak bugünkü Android oyununun motorunda tekrar desteği olmadığı
+için **henüz çalışmaz**. Nedeni ve gerekenler: [docs/ANDROID.md](docs/ANDROID.md)
+
 ## Kullanım
 
 - **Kayıt** dünyaya girince kendiliğinden başlar (ayarlardan kapatılır). `F7` başlatır ve durdurur, `M` olay işareti
@@ -91,6 +94,9 @@ the MP4 encoder is part of the mod.
 **Install:** search "GenMC Replay" on the launcher's **Mods** page. By hand: put `genmc_replay.hmod` from the
 [latest release](https://github.com/GenMC-tr/genmc-replay-mod/releases/latest) in the game folder's `horizon-mods` and
 turn it on in **Options > Mods**.
+
+**Android:** a touch preview is built from the same source, but today's Android game can't run it. See
+[docs/ANDROID.md](docs/ANDROID.md).
 
 **Use:** recording starts when you join a world (there is a setting). `F7` starts and stops it, `M` sets a marker, `F8`
 opens the viewer. In a replay, fly with `W A S D`, Space and Shift; hold the right button or press `T` to look; right-click

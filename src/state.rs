@@ -11,6 +11,10 @@ use mod_api::{HudMode, RecordingInfo, ReplayMarker};
 /// How long the keyframe timeline is: ReplayMod's half an hour.
 pub const TIMELINE_MS: u32 = 30 * 60 * 1000;
 pub const BAR_H: f32 = 54.0;
+/// The build for phones and tablets.
+pub const MOBILE: bool = cfg!(feature = "mobile");
+/// A finger held this long asks for what the right button does.
+pub const LONG_PRESS: u64 = 450;
 
 /// What a click, a key or a command does.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +24,8 @@ pub enum Act {
     Timeline,
     Keys,
     Scroll,
+    /// A touch control that flies the camera while held: forward, right, up.
+    Fly([i8; 3]),
     /// A part of a panel with nothing to press.
     Nothing,
     // The viewer.
@@ -134,6 +140,8 @@ pub enum Drag {
     Cursor,
     Key(Row, u32),
     Scroll(f32),
+    /// A finger on the picture: where it was last.
+    Look([f32; 2]),
 }
 
 /// Who the camera is.
@@ -264,6 +272,10 @@ pub struct Options {
     pub auto_sync: bool,
     pub show_ips: bool,
     pub skip_cuts: bool,
+    /// Flight buttons on the screen, dragging to look, and larger targets.
+    pub touch: bool,
+    /// Fewer pictures a frame, for devices with little memory.
+    pub low_memory: bool,
 }
 
 impl Default for Options {
@@ -283,6 +295,8 @@ impl Default for Options {
             auto_sync: true,
             show_ips: true,
             skip_cuts: true,
+            touch: MOBILE,
+            low_memory: MOBILE,
         }
     }
 }
@@ -334,6 +348,10 @@ pub struct State {
     pub want_thumbnail: bool,
     /// The render queue is being worked through.
     pub queue_running: bool,
+    /// The flight control held down.
+    pub flying: [i8; 3],
+    /// When and where the left button or a finger went down, and how far it moved since.
+    pub touched: Option<(u64, [f32; 2], f32)>,
 }
 
 pub fn speed_rect() -> Rect {
@@ -393,7 +411,7 @@ impl Replay {
     }
 
     /// The keyframe drawn at `at`.
-    pub fn key_at(&self, r: Rect, at: [f32; 2]) -> Option<(Row, u32)> {
+    pub fn key_at(&self, r: Rect, at: [f32; 2], reach: f32) -> Option<(Row, u32)> {
         let t = &self.history.now;
         let position = t.position.keys().map(|k| (Row::Position, *k));
         let time = t.time.keys().map(|k| (Row::Time, *k));
@@ -404,15 +422,15 @@ impl Replay {
                 let d = (self.key_x(r, k.1) - at[0]).abs();
                 (k, d, (y - at[1]).abs())
             })
-            .filter(|(_, dx, dy)| *dx <= 5.0 && *dy <= 5.0)
+            .filter(|(_, dx, dy)| *dx <= reach && *dy <= reach)
             .min_by(|a, b| (a.1 + a.2).total_cmp(&(b.1 + b.2)))
             .map(|(k, ..)| k)
     }
 
-    pub fn marker_at(&self, r: Rect, at: [f32; 2]) -> Option<usize> {
+    pub fn marker_at(&self, r: Rect, at: [f32; 2], reach: f32) -> Option<usize> {
         self.markers
             .iter()
-            .position(|m| (self.replay_x(r, m.time_ms) - at[0]).abs() <= 3.5)
+            .position(|m| (self.replay_x(r, m.time_ms) - at[0]).abs() <= reach * 0.7)
             .filter(|_| at[1] >= r[1] + 10.0)
     }
 
@@ -462,9 +480,18 @@ impl State {
         self.drag = None;
     }
 
+    /// How near a press has to be to a keyframe.
+    pub fn reach(&self) -> f32 {
+        if self.options.touch { 9.0 } else { 5.0 }
+    }
+
     /// The left button went down on `act`, at `at`.
     pub fn press(&mut self, act: Act, at: [f32; 2], now: u64) {
-        let size = self.size;
+        let (size, reach) = (self.size, self.reach());
+        if let Act::Fly(way) = act {
+            self.flying = way;
+            return;
+        }
         let Some(replay) = self.replay.as_mut() else {
             self.pending.push(act);
             return;
@@ -476,7 +503,7 @@ impl State {
             }
             Act::Timeline => {
                 let r = time_rect(size);
-                if let Some(i) = replay.marker_at(r, at) {
+                if let Some(i) = replay.marker_at(r, at, reach) {
                     let again = self.click.is_some_and(|(t, _, k)| {
                         now.saturating_sub(t) < 350 && k == i as u32 && self.selected_marker(i)
                     });
@@ -496,7 +523,7 @@ impl State {
             }
             Act::Keys => {
                 let r = keys_rect(size);
-                let found = replay.key_at(r, at);
+                let found = replay.key_at(r, at, reach);
                 replay.selected = found;
                 replay.selected_marker = None;
                 if let Some((row, t)) = found {
@@ -531,6 +558,9 @@ impl State {
     /// The pointer moved with the left button held; whether something follows it.
     pub fn dragged(&mut self, at: [f32; 2]) -> bool {
         let size = self.size;
+        if let Some((_, from, moved)) = &mut self.touched {
+            *moved = moved.max((at[0] - from[0]).hypot(at[1] - from[1]));
+        }
         let (Some(drag), Some(replay)) = (self.drag, self.replay.as_mut()) else {
             return false;
         };
@@ -553,6 +583,14 @@ impl State {
                     self.click = None;
                 }
             }
+            Drag::Look(last) => {
+                // The picture follows the finger.
+                let d = [last[0] - at[0], last[1] - at[1]].map(|v| f64::from(v) * 0.35);
+                if replay.eye == Eye::Free {
+                    replay.flight.turn(d[0], d[1]);
+                }
+                self.drag = Some(Drag::Look(at));
+            }
             Drag::Scroll(grip) => {
                 let total = f64::from(TIMELINE_MS);
                 let from = f64::from((at[0] - grip) / keys_rect(size)[2]) * total;
@@ -563,8 +601,11 @@ impl State {
     }
 
     /// The left button went up. `before` is the timeline as it was when a drag began.
-    pub fn released(&mut self) {
+    pub fn released(&mut self, now: u64) {
         let drag = self.drag.take();
+        self.flying = [0; 3];
+        let touched = self.touched.take().filter(|t| t.2 < 5.0);
+        let held = touched.is_some_and(|t| now.saturating_sub(t.0) >= LONG_PRESS);
         let Some(replay) = self.replay.as_mut() else {
             return;
         };
@@ -573,9 +614,15 @@ impl State {
                 let to = replay.position;
                 self.pending.push(Act::Seek(to));
             }
-            Some(Drag::Key(..)) => {
+            Some(Drag::Key(row, t)) => {
                 let before = replay.project.timeline.clone();
                 replay.history.push(before);
+                if held && self.options.touch {
+                    self.pending.push(Act::Open(Panel::Key(row, t)));
+                }
+            }
+            Some(Drag::Look(at)) if touched.is_some() && !held => {
+                self.pending.push(Act::SpectateAt(at));
             }
             _ => {}
         }
@@ -625,7 +672,7 @@ mod tests {
         s.dragged(to);
         let to = [x(&s, 40_000), y];
         s.dragged(to);
-        s.released();
+        s.released(0);
         let replay = s.replay.as_mut().unwrap();
         assert_eq!(replay.history.now.position.len(), 2);
         assert!(replay.history.undo());
@@ -638,7 +685,7 @@ mod tests {
         let r = keys_rect(s.size);
         let at = [s.replay.as_ref().unwrap().key_x(r, 20_000), r[1] + 5.0];
         s.press(Act::Keys, at, 1000);
-        s.released();
+        s.released(0);
         s.press(Act::Keys, at, 1200);
         assert_eq!(
             s.pending,
@@ -647,12 +694,32 @@ mod tests {
     }
 
     #[test]
+    fn a_finger_looks_taps_and_holds() {
+        let mut s = state();
+        s.options.touch = true;
+        s.touched = Some((0, [300.0, 200.0], 0.0));
+        s.drag = Some(Drag::Look([300.0, 200.0]));
+        s.dragged([200.0, 200.0]);
+        s.released(100);
+        assert!(s.replay.as_ref().unwrap().flight.yaw > 30.0 && s.pending.is_empty());
+        s.touched = Some((0, [300.0, 200.0], 0.0));
+        s.drag = Some(Drag::Look([300.0, 200.0]));
+        s.released(100);
+        assert_eq!(s.pending, [Act::SpectateAt([300.0, 200.0])]);
+        s.pending.clear();
+        s.touched = Some((0, [1.0, 1.0], 0.0));
+        s.drag = Some(Drag::Key(Row::Position, 10_000));
+        s.released(LONG_PRESS);
+        assert_eq!(s.pending, [Act::Open(Panel::Key(Row::Position, 10_000))]);
+    }
+
+    #[test]
     fn the_replay_timeline_seeks_on_release() {
         let mut s = state();
         let r = time_rect(s.size);
         s.press(Act::Timeline, [r[0] + r[2] / 4.0, 6.0], 0);
         s.dragged([r[0] + r[2] / 2.0, 6.0]);
-        s.released();
+        s.released(0);
         assert_eq!(s.pending, [Act::Seek(50_000)]);
     }
 

@@ -60,6 +60,11 @@
   "genmc_replay.key.position.add": "Add position keyframe",
   "genmc_replay.key.position.remove": "Remove position keyframe",
   "genmc_replay.key.spectator.add": "Add spectator keyframe",
+  "genmc_replay.key.both": "Keyframe",
+  "genmc_replay.key.delete": "Delete selected",
+  "genmc_replay.undo": "Undo",
+  "genmc_replay.redo": "Redo",
+  "genmc_replay.reset_roll": "Reset camera tilt",
   "genmc_replay.key.time.add": "Add time keyframe",
   "genmc_replay.key.time.remove": "Remove time keyframe",
   "genmc_replay.clear": "Clear all keyframes?",
@@ -196,6 +201,8 @@
   "genmc_replay.setting.replay.auto_sync": "Synchronize while adding keyframes",
   "genmc_replay.setting.replay.show_ips": "Show server addresses",
   "genmc_replay.setting.replay.skip_cuts": "Skip cut parts",
+  "genmc_replay.setting.replay.touch": "Touch controls",
+  "genmc_replay.setting.render.low_memory": "Low memory rendering",
   "genmc_replay.setting.replay.camera": "Camera controls",
   "genmc_replay.setting.replay.interpolator": "Default interpolator"
 }

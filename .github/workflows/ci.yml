@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: never
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -49,11 +52,26 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Write the launcher's index entry
         run: python3 scripts/index.py target/horizon-mod/genmc_replay.hmod "v$(python3 -c 'import tomllib; print(tomllib.load(open("horizon-mod.toml", "rb"))["version"])')"
+      # The same source with touch controls and lighter defaults turned on. A sandboxed mod is
+      # WebAssembly: one package serves every ABI (arm64-v8a, armeabi-v7a, x86_64, x86).
+      - name: Build the Android preview
+        run: |
+          mkdir -p dist && cp target/horizon-mod/genmc_replay.hmod dist/
+          sed -i 's/^default = \[\]/default = ["mobile"]/' Cargo.toml
+          sed -i 's/^wasm_memory_mib = .*/wasm_memory_mib = 1024/' horizon-mod.toml
+          cargo horizon-mod build --wasm
+          cargo horizon-mod check target/horizon-mod/genmc_replay.hmod
+          cp target/horizon-mod/genmc_replay.hmod dist/genmc_replay-android-preview.hmod
+          (cd dist && sha256sum genmc_replay-android-preview.hmod > SHA256SUMS-android)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: genmc_replay-android-preview
+          path: dist/*android*
       - uses: actions/upload-artifact@v4
         with:
           name: genmc_replay
           path: |
-            target/horizon-mod/genmc_replay.hmod
+            dist/genmc_replay.hmod
             genmc-index.json
             SHA256SUMS
             Cargo.lock
@@ -63,4 +81,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "GenMC Replay ${GITHUB_REF_NAME#v}"
-          --notes-file CHANGELOG.md target/horizon-mod/genmc_replay.hmod genmc-index.json SHA256SUMS
+          --notes-file CHANGELOG.md dist/genmc_replay.hmod genmc-index.json SHA256SUMS
+      - name: Android preview release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "android-preview-${GITHUB_REF_NAME#v}" --prerelease --target "$GITHUB_SHA"
+          --title "GenMC Replay ${GITHUB_REF_NAME#v} Android ön izleme / preview"
+          --notes-file docs/ANDROID.md dist/genmc_replay-android-preview.hmod dist/SHA256SUMS-android

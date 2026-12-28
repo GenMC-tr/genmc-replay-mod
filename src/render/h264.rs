@@ -1117,7 +1117,7 @@ mod tests {
             stream.extend([0, 0, 0, 1]);
             stream.extend(n);
         }
-        let mut expected = Vec::new();
+        let mut expected: Vec<u8> = Vec::new();
         for t in 0..70 {
             let rgb = scene(w, h, if t > 30 && t < 40 { 30 } else { t });
             for row in (0..e.source.h).step_by(2) {

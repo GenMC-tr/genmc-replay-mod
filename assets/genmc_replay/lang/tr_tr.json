@@ -60,6 +60,11 @@
   "genmc_replay.key.position.add": "Konum anahtar karesi ekle",
   "genmc_replay.key.position.remove": "Konum anahtar karesini sil",
   "genmc_replay.key.spectator.add": "İzleyici anahtar karesi ekle",
+  "genmc_replay.key.both": "Kare ekle",
+  "genmc_replay.key.delete": "Seçileni sil",
+  "genmc_replay.undo": "Geri al",
+  "genmc_replay.redo": "Yinele",
+  "genmc_replay.reset_roll": "Yatırmayı sıfırla",
   "genmc_replay.key.time.add": "Zaman anahtar karesi ekle",
   "genmc_replay.key.time.remove": "Zaman anahtar karesini sil",
   "genmc_replay.clear": "Tüm anahtar kareler silinsin mi?",
@@ -196,6 +201,8 @@
   "genmc_replay.setting.replay.auto_sync": "Anahtar kare eklerken eşitle",
   "genmc_replay.setting.replay.show_ips": "Sunucu adreslerini göster",
   "genmc_replay.setting.replay.skip_cuts": "Kesilen bölümleri atla",
+  "genmc_replay.setting.replay.touch": "Dokunmatik kontroller",
+  "genmc_replay.setting.render.low_memory": "Düşük bellekle video",
   "genmc_replay.setting.replay.camera": "Kamera kontrolü",
   "genmc_replay.setting.replay.interpolator": "Varsayılan geçiş"
 }

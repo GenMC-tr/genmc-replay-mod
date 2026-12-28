@@ -97,13 +97,19 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
+        // A phone starts with a video it can finish.
+        let (width, height, fps, bitrate) = if crate::state::MOBILE {
+            (1280, 720, 30, 8)
+        } else {
+            (1920, 1080, 60, 20)
+        };
         Self {
             method: Method::Default,
             preset: Preset::Mp4,
-            width: 1920,
-            height: 1080,
-            fps: 60,
-            bitrate: 20,
+            width,
+            height,
+            fps,
+            bitrate,
             name_tags: true,
             hud: false,
             stabilize_yaw: false,
@@ -193,6 +199,6 @@ mod tests {
     #[test]
     fn older_settings_still_read() {
         let s: Settings = serde_json::from_str(r#"{"width":1280,"height":720}"#).unwrap();
-        assert_eq!((s.width, s.fps), (1280, 60));
+        assert_eq!((s.width, s.fps), (1280, Settings::default().fps));
     }
 }

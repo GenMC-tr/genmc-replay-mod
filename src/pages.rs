@@ -113,7 +113,7 @@ fn overlay(p: &mut P, s: &State, r: &Replay, mouse: [f32; 2]) {
     p.fill([x - 1.0, b[1], 2.0, b[3]], YELLOW);
     p.items.push(Item::Area(b, Act::Timeline));
     if inside(mouse, b) {
-        let text = match r.marker_at(b, mouse) {
+        let text = match r.marker_at(b, mouse, s.reach()) {
             Some(i) if !r.markers[i].label.is_empty() => r.markers[i].label.clone(),
             Some(_) => p.tr("genmc_replay.marker.unnamed"),
             None => clock(r.replay_time(b, mouse[0]).into()),
@@ -239,7 +239,37 @@ fn overlay(p: &mut P, s: &State, r: &Replay, mouse: [f32; 2]) {
     } else {
         "genmc_replay.hint.cursor"
     });
-    p.text([4.0, h - 11.0], format!("{eye}   {how}"), GREY);
+    if s.options.touch {
+        p.text([4.0, h - 11.0], eye, GREY);
+        touch_controls(p);
+    } else {
+        p.text([4.0, h - 11.0], format!("{eye}   {how}"), GREY);
+    }
+}
+
+/// Flight buttons under the thumbs, held to move, and the keys a phone has not.
+fn touch_controls(p: &mut P) {
+    const S: f32 = 30.0;
+    let [w, h] = p.size;
+    let base = h - 28.0;
+    let pad = [
+        ("^", 1.0, 3.0, [1, 0, 0]),
+        ("<", 0.0, 2.0, [0, -1, 0]),
+        ("v", 1.0, 1.0, [-1, 0, 0]),
+        (">", 2.0, 2.0, [0, 1, 0]),
+    ];
+    for (label, x, y, way) in pad {
+        let rect = [6.0 + x * (S + 2.0), base - y * (S + 2.0), S, S];
+        p.button(rect, label, true, Act::Fly(way));
+    }
+    let x = w - S - 6.0;
+    p.button([x, base - 2.0 * (S + 2.0), S, S], "+", true, Act::Fly([0, 0, 1]));
+    p.button([x, base - (S + 2.0), S, S], "-", true, Act::Fly([0, 0, -1]));
+    let x = x - 2.0 * S - 6.0;
+    let both = "genmc_replay.key.both";
+    p.named([x, base - 2.0 * (S + 2.0), 2.0 * S, S], both, true, Act::AddBoth);
+    let undo = "genmc_replay.undo";
+    p.named([x, base - (S + 2.0), 2.0 * S, S], undo, true, Act::Undo);
 }
 
 /// Lines and times along a timeline showing `span` ms from `from`.
@@ -635,17 +665,20 @@ fn menu(p: &mut P) {
         ("genmc_replay.queue", Act::Open(Panel::Queue)),
         ("genmc_replay.viewer", Act::Open(Panel::Viewer)),
         ("genmc_replay.hide", Act::Hide),
+        ("genmc_replay.key.delete", Act::DeleteSelected),
+        ("genmc_replay.redo", Act::Redo),
+        ("genmc_replay.reset_roll", Act::ResetRoll),
         ("genmc_replay.close", Act::CloseReplay),
     ];
-    let w = 300.0;
-    let rows = entries.len().div_ceil(2) as f32;
+    let w = 380.0;
+    let rows = entries.len().div_ceil(3) as f32;
     let [x, y] = p.panel(w, 50.0 + rows * 21.0, "genmc_replay.menu");
-    let half = (w - 20.0) / 2.0;
+    let cell = (w - 12.0) / 3.0;
     for (i, (key, act)) in entries.into_iter().enumerate() {
         let at = [
-            x + (i % 2) as f32 * (half + 4.0),
-            y + (i / 2) as f32 * 21.0,
-            half,
+            x + (i % 3) as f32 * cell,
+            y + (i / 3) as f32 * 21.0,
+            cell - 4.0,
             19.0,
         ];
         p.named(at, key, true, act);

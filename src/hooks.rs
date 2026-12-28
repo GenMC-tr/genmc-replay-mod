@@ -45,6 +45,8 @@ impl ReplayMode {
             ("replay.auto_sync", d.auto_sync),
             ("replay.show_ips", d.show_ips),
             ("replay.skip_cuts", d.skip_cuts),
+            ("replay.touch", d.touch),
+            ("render.low_memory", d.low_memory),
         ];
         let mut specs: Vec<SettingSpec> = toggles
             .into_iter()
@@ -354,18 +356,21 @@ impl ReplayMode {
             if !matches!(act, Some(Act::Focus(_))) {
                 s.focus = None;
             }
+            s.touched = Some((now, at, 0.0));
             if let Some(act) = act {
                 s.press(act, at, now);
+            } else if s.options.touch && s.in_replay() && !s.rendering() && !s.over(at) {
+                s.drag = Some(state::Drag::Look(at));
             }
         } else if event.button == 1 && s.in_replay() && !s.rendering() {
             let (time, keys) = (state::time_rect(s.size), state::keys_rect(s.size));
-            let replay = s.replay.as_ref();
+            let (replay, reach) = (s.replay.as_ref(), s.reach());
             let next = match act {
                 Some(Act::Timeline) => replay
-                    .and_then(|r| r.marker_at(time, at))
+                    .and_then(|r| r.marker_at(time, at, reach))
                     .map(Act::JumpMarker),
                 Some(Act::Keys) => replay
-                    .and_then(|r| r.key_at(keys, at))
+                    .and_then(|r| r.key_at(keys, at, reach))
                     .map(|(row, t)| Act::Jump(row, t)),
                 None if !s.over(at) => {
                     s.look_from = Some((now, 0.0));
@@ -389,7 +394,7 @@ impl ReplayMode {
         let mut guard = self.state();
         let s = &mut *guard;
         if event.button == 0 {
-            s.released();
+            s.released(host.millis());
             if let Some(r) = s.replay.as_mut()
                 && r.project.timeline != r.history.now
             {
@@ -565,7 +570,7 @@ impl ReplayMode {
                 look.1 += turn[0].abs() + turn[1].abs();
             }
         }
-        let fov = s.fov;
+        let (fov, held) = (s.fov, s.flying.map(f64::from));
         let steering = match host.mod_screen() {
             Some(id) => id == ID && s.panel.is_none(),
             None => host.current_screen().is_none(),
@@ -618,9 +623,9 @@ impl ReplayMode {
                         f64::from(u8::from(down(plus))) - f64::from(u8::from(down(minus)))
                     };
                     let keys = Keys {
-                        forward: axis("key.keyboard.w", "key.keyboard.s"),
-                        right: axis("key.keyboard.d", "key.keyboard.a"),
-                        up: axis("key.keyboard.space", "key.keyboard.left.shift"),
+                        forward: axis("key.keyboard.w", "key.keyboard.s") + held[0],
+                        right: axis("key.keyboard.d", "key.keyboard.a") + held[1],
+                        up: axis("key.keyboard.space", "key.keyboard.left.shift") + held[2],
                     };
                     f.fly(keys, seconds);
                     let bound = |id: &str| host.mod_key(ID, id).map(|k| k.0).unwrap_or_default();
