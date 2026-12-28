@@ -2,9 +2,9 @@
 //! takes longer than a mod may.
 #![allow(dead_code)]
 
-#[path = "../../src/render/mod.rs"]
+#[path = "../../../src/render/mod.rs"]
 mod render;
-#[path = "../../src/timeline.rs"]
+#[path = "../../../src/timeline.rs"]
 mod timeline;
 mod state {
     pub const MOBILE: bool = false;

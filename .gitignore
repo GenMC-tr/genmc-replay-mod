@@ -4,4 +4,4 @@ target
 /genmc-index.json
 /SHA256SUMS
 /dist
-/bench/Cargo.lock
+/.github/bench/Cargo.lock

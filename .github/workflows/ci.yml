@@ -49,7 +49,7 @@ jobs:
       - name: Install Wasmtime, which the game runs mods with
         uses: bytecodealliance/actions/wasmtime/setup@v1
       - name: Time a render's calls in WebAssembly
-        working-directory: bench
+        working-directory: .github/bench
         run: |
           rustup target add wasm32-wasip1
           cargo build --release --target wasm32-wasip1
