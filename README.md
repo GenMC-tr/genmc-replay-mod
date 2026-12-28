@@ -19,8 +19,15 @@ için **henüz çalışmaz**. Nedeni ve gerekenler: [docs/ANDROID.md](docs/ANDRO
 
 - **Kayıt** dünyaya girince kendiliğinden başlar (ayarlardan kapatılır). `F7` başlatır ve durdurur, `M` olay işareti
   koyar. Kayıtlar `recordings/` klasöründe `.mcpr` olarak durur ve oyunun kendi gizlilik süzgecinden geçer: sohbet kaydedilmez.
-- **`F8`** ana menüde veya dünyada tekrar listesini açar: yükle, yeniden adlandır, listeden kaldır, klasörü aç.
-- Sunucudayken tekrar açılmaz: önce sunucudan ayrıl, sonra ana menüde `F8`'e bas.
+- **Kayıtları izle** düğmesi (ana menü ve duraklatma menüsü) veya `F8` listeyi açar: izle, yeniden adlandır, sil, kes / böl,
+  klasörü aç. Birden çok kaydı silmek için sağlarındaki kutuları işaretle.
+- **Kaydı açma ve kapatma:** listedeki **Otomatik** düğmesi kendiliğinden kaydı kapatır. Duraklatma menüsü kaydı başlatır,
+  durdurur ve duraklatır.
+- **Kes / böl** başı, sonu ve aradaki bölümleri çıkarır veya kaydı parçalara ayırır. Yeni kayıt oluşur, eskisi değişmez.
+- Dosyayı silme, adlandırma ve kesme GenMC oyununun **26.4.1-3** sürümünü ister. Eski oyunda **Sil** yalnız listeden kaldırır,
+  yeni ad yalnız listede görünür, **Kes / böl** kapalıdır.
+- Sunucudayken tekrar açılmaz: önce sunucudan ayrıl, sonra ana menüde **Kayıtları izle**'ye bas.
+- **Kasma olursa** ayarlardan **Performans sayaçlarını göster**'i aç: kayıtlı ve kayıtsız FPS'i yan yana yazar.
 - **Tekrarda** `W A S D`, `Boşluk` ve `Shift` ile uç. Sağ tuşu basılı tut veya `T`'ye bas, fareyle bak. Tekerlek hızı
   değiştirir. Bir varlığa sağ tıklayınca onun gözünden izlersin.
 - **Kamera yolu:** `I` konum, `O` zaman, `U` ikisini birden ekler. En az iki konum ve iki zaman karesi gerekir. Üstteki çizgi
@@ -36,7 +43,7 @@ için **henüz çalışmaz**. Nedeni ve gerekenler: [docs/ANDROID.md](docs/ANDRO
 | `B` | Oyuncu listesi | `Z` | Aydınlatma |
 | `N` | Küçük resim | `F8` | Arayüzü gizle / göster |
 
-Tuşlar **Seçenekler > Kontroller**, ayarlar **Seçenekler > Modlar > GenMC Replay** sayfasındadır. Aynı işler
+Tuşlar **Seçenekler > Kontroller**, ayarlar listedeki **Ayarlar** düğmesinde ve **Seçenekler > Modlar > GenMC Replay** sayfasındadır. Aynı işler
 `/replay` komutuyla da yapılır (Tab tuşu hepsini gösterir).
 
 ### Videolar
@@ -44,7 +51,7 @@ Tuşlar **Seçenekler > Kontroller**, ayarlar **Seçenekler > Modlar > GenMC Rep
 Dosyalar oyun klasöründe `horizon-mod-data/genmc_replay/videos/<ad>/` altına yazılır. Yöntemler: normal, stereoskopik 3B,
 kübik 360°, eş dikdörtgen 360°, ODS (VR 360° 3B). Biçimler: MP4 (H.264), PNG dizisi, OpenEXR dizisi.
 
-- Oyun bir moda en çok 1 GiB yer verir. Dolunca eski videoları başka klasöre taşı.
+- Oyun bir moda en çok 1 GiB yer verir. Dolunca **Videolar** sayfasından eskileri sil veya başka klasöre taşı.
 - Uzun videolar 56 MiB'lık parçalara bölünür. Birleştirmek için: `ffmpeg -f concat -i parts.txt -c copy video.mp4`
 - Oyun penceresinden büyük çözünürlükler birkaç görüntüden birleştirilir. Pencere ne kadar büyükse o kadar hızlı olur.
 - HUD'lu video için pencere, video kadar büyük olmalı ve yöntem "normal" seçilmelidir.
@@ -55,8 +62,7 @@ Oyunun mod arayüzünde karşılığı olmayanlar:
 
 | ReplayMod | Burada |
 | --- | --- |
-| Kayıt dosyasını silme, yeniden adlandırma | Ad ve liste modda tutulur, dosya klasörde kalır |
-| Kaydı bölme ve kesip yeni dosya yazma | Kesilen bölümler oynatırken atlanır, dosya değişmez |
+| Listeden birçok kaydı topluca videoya çevirme | Yok; her tekrarın yolu kendi içinden kuyruğa eklenir |
 | Hızlı mod (Quick Mode) | Yok |
 | Derinlik haritası, saydam arka plan, Blender | Yok |
 | WebM, kayıpsız MKV, özel FFmpeg komutu | Yok; PNG dizisinden FFmpeg ile üretilebilir |
@@ -99,8 +105,9 @@ turn it on in **Options > Mods**.
 **Android:** a touch preview is built from the same source, but today's Android game can't run it. See
 [docs/ANDROID.md](docs/ANDROID.md).
 
-**Use:** recording starts when you join a world (there is a setting). `F7` starts and stops it, `M` sets a marker, `F8`
-opens the viewer, from the main menu or a world. In a replay, fly with `W A S D`, Space and Shift; hold the right button or press `T` to look; right-click
+**Use:** recording starts when you join a world (there is a setting). `F7` starts and stops it, `M` sets a marker.
+**Watch recordings** in the main or pause menu, or `F8`, opens the list: watch, rename, delete, cut or split, settings.
+Deleting, renaming and cutting files needs GenMC's game **26.4.1-3**; an older game only changes the list. In a replay, fly with `W A S D`, Space and Shift; hold the right button or press `T` to look; right-click
 an entity to see through its eyes. `I`, `O` and `U` add position, time and both keyframes. `R` opens the render settings.
 `/replay` does the same from chat.
 
@@ -108,8 +115,7 @@ an entity to see through its eyes. `I`, `O` and `U` add position, time and both 
 default, stereoscopic, cubic, equirectangular or ODS pictures. The game gives a mod 1 GiB; move old videos out when it is
 full. Long videos come in 56 MiB parts: join them with `ffmpeg -f concat -i parts.txt -c copy video.mp4`.
 
-**Not the same as ReplayMod**, because the game's mod API has no way to: recordings can't be deleted, renamed or rewritten on
-disk (names, the list and cuts are kept by the mod), there is no Quick Mode, depth map, alpha, Blender export, WebM,
+**Not the same as ReplayMod:** there is no Quick Mode, rendering of several recordings at once from the list, depth map, alpha, Blender export, WebM,
 lossless MKV, custom FFmpeg command or YouTube upload, and in a rendered video entities move in 20 steps a second while the
 world and camera move every frame. See [docs/PARITY.md](docs/PARITY.md).
 

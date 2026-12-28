@@ -1,6 +1,6 @@
 """Writes the launcher's index entry of a release (`genmc-index.json`) and its SHA256SUMS.
 
-python3 scripts/index.py target/horizon-mod/genmc_replay.hmod v1.0.0
+python3 scripts/index.py target/horizon-mod/genmc_replay.hmod v1.1.0
 """
 
 import datetime
