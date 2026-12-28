@@ -26,6 +26,7 @@ use mod_api::{
     CameraDetachedEvent, CameraPoseEvent, CameraRollEvent, ClientFolder, ClientHost,
     ClientPlayerLoggingInEvent, ClientPlayerLoggingOutEvent, ClientTickPreEvent, CommandEvent,
     ComputeFogColorEvent, ComputeFovEvent, DynamicTextureError, Flow, Hooks, HudMode, Identifier,
+    InputKeyEvent,
     PlayerTurnEvent, RecordingError, RegisterClientCommandsEvent, Registrar, RegistrationContext,
     RenderFogEvent, RenderFramePostEvent, RenderFramePreEvent, RenderGuiPostEvent,
     RenderGuiPreEvent, RenderHandEvent, RenderLivingPreEvent, RenderNameTagEvent,
@@ -1400,6 +1401,9 @@ impl Hooks for ReplayMode {
         event: &mut ClientPlayerLoggingOutEvent,
     ) {
         self.on_logout(host, event);
+    }
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        self.on_input(host, event);
     }
     fn client_tick_pre(&self, host: &mut dyn ClientHost, event: &mut ClientTickPreEvent) {
         self.on_tick(host, event);

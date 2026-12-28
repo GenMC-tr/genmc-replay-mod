@@ -19,7 +19,8 @@ için **henüz çalışmaz**. Nedeni ve gerekenler: [docs/ANDROID.md](docs/ANDRO
 
 - **Kayıt** dünyaya girince kendiliğinden başlar (ayarlardan kapatılır). `F7` başlatır ve durdurur, `M` olay işareti
   koyar. Kayıtlar `recordings/` klasöründe `.mcpr` olarak durur ve oyunun kendi gizlilik süzgecinden geçer: sohbet kaydedilmez.
-- **`F8`** tekrar listesini açar: yükle, yeniden adlandır, listeden kaldır, klasörü aç.
+- **`F8`** ana menüde veya dünyada tekrar listesini açar: yükle, yeniden adlandır, listeden kaldır, klasörü aç.
+- Sunucudayken tekrar açılmaz: önce sunucudan ayrıl, sonra ana menüde `F8`'e bas.
 - **Tekrarda** `W A S D`, `Boşluk` ve `Shift` ile uç. Sağ tuşu basılı tut veya `T`'ye bas, fareyle bak. Tekerlek hızı
   değiştirir. Bir varlığa sağ tıklayınca onun gözünden izlersin.
 - **Kamera yolu:** `I` konum, `O` zaman, `U` ikisini birden ekler. En az iki konum ve iki zaman karesi gerekir. Üstteki çizgi
@@ -99,7 +100,7 @@ turn it on in **Options > Mods**.
 [docs/ANDROID.md](docs/ANDROID.md).
 
 **Use:** recording starts when you join a world (there is a setting). `F7` starts and stops it, `M` sets a marker, `F8`
-opens the viewer. In a replay, fly with `W A S D`, Space and Shift; hold the right button or press `T` to look; right-click
+opens the viewer, from the main menu or a world. In a replay, fly with `W A S D`, Space and Shift; hold the right button or press `T` to look; right-click
 an entity to see through its eyes. `I`, `O` and `U` add position, time and both keyframes. `R` opens the render settings.
 `/replay` does the same from chat.
 

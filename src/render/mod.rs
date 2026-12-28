@@ -276,7 +276,7 @@ impl Job {
                     self.phase = Phase::Seek;
                     return;
                 };
-                let rows = (SAMPLES / plan.row_cost().max(1)).max(1);
+                let rows = (SAMPLES / plan.row_cost(&self.shots).max(1)).max(1);
                 let to = (row + rows).min(height);
                 for y in row..to {
                     plan.row(&self.shots, &mut self.rgb, y);

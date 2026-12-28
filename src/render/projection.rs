@@ -123,7 +123,8 @@ impl Plan {
                 let shape = (width / eyes) as f32 / height as f32;
                 // The rows of the window one picture of this shape can use.
                 let rows = window[1] as f32 * (aspect / shape).min(1.0);
-                let n = ((height * aa) as f32 / rows - 0.02).ceil() as usize;
+                // A window a little smaller is stretched: four times the pictures gain nothing.
+                let n = ((height * aa) as f32 / rows - 0.15).ceil() as usize;
                 let n = n.clamp(1, tiles);
                 if n == 1 {
                     // A window finer than the frame is averaged, not skipped over.
@@ -334,8 +335,8 @@ impl Plan {
     }
 
     /// What an output row costs, in blended samples; a copied pixel costs a fraction of one.
-    pub fn row_cost(&self) -> usize {
-        if self.plain() && self.samples == 1 {
+    pub fn row_cost(&self, shots: &[Shot]) -> usize {
+        if self.copies(shots) {
             self.width / 3
         } else {
             self.width * self.samples * self.samples
@@ -380,14 +381,18 @@ impl Plan {
     }
 
     /// The usual frame, whose pixels are the window's own.
+    fn copies(&self, shots: &[Shot]) -> bool {
+        self.plain()
+            && self.samples == 1
+            && shots[0].height == self.height
+            && shots[0].width >= self.width
+    }
+
     fn copy_row(&self, shots: &[Shot], out: &mut [u8], y: usize) -> bool {
-        if !self.plain() || self.samples != 1 {
+        if !self.copies(shots) {
             return false;
         }
         let s = &shots[0];
-        if s.height != self.height || s.width < self.width {
-            return false;
-        }
         let from = (y * s.width + (s.width - self.width) / 2) * 4;
         let line = &s.rgba[from..from + self.width * 4];
         for (o, p) in out.chunks_exact_mut(3).zip(line.chunks_exact(4)) {

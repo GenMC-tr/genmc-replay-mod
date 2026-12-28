@@ -31,12 +31,22 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn load(host: &dyn ClientHost) -> Self {
-        ConfigPath::new("library.json")
-            .ok()
-            .and_then(|p| host.data_files().read(&p).ok())
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    /// The library; None when it is there but can't be read now, so it is never written over.
+    pub fn load(host: &dyn ClientHost) -> Option<Self> {
+        let path = ConfigPath::new("library.json").ok()?;
+        match host.data_files().read(&path) {
+            Ok(data) => Some(Self::parse(host, &data)),
+            Err(mod_api::ConfigFileError::NotFound) => Some(Self::default()),
+            Err(_) => None,
+        }
+    }
+
+    fn parse(host: &dyn ClientHost, data: &[u8]) -> Self {
+        serde_json::from_slice(data).unwrap_or_else(|_| {
+            // Damaged, or a later version's: put aside rather than lost.
+            let _ = write(host, "library-old.json", data);
+            Self::default()
+        })
     }
 
     pub fn save(&self, host: &dyn ClientHost) -> bool {

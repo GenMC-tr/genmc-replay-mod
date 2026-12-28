@@ -11,7 +11,7 @@ use glam::DVec3;
 use mod_api::{
     CameraDetachedEvent, CameraPoseEvent, CameraRollEvent, ClientHost, ClientPlayerLoggingInEvent,
     ClientPlayerLoggingOutEvent, ClientTickPreEvent, CommandEvent, ComputeFogColorEvent,
-    ComputeFovEvent, Flow, KeyConflictContext, KeyRegistration, PlayerTurnEvent,
+    ComputeFovEvent, Flow, InputKeyEvent, KeyAction, KeyConflictContext, KeyRegistration, PlayerTurnEvent,
     RegisterClientCommandsEvent, Registrar, RenderFogEvent, RenderGuiPostEvent, RenderHandEvent,
     RenderLivingPreEvent, RenderNameTagEvent, ReplayClosedEvent, ReplayMarker,
     ReplayOpenFailedEvent, ReplayOpenedEvent, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent,
@@ -173,12 +173,28 @@ impl ReplayMode {
         }
     }
 
+    /// The viewer opens from the main menu too, where key mappings don't act.
+    pub(crate) fn on_input(&self, host: &mut dyn ClientHost, event: &InputKeyEvent<'_>) {
+        if event.action != KeyAction::Press || host.playing() || host.mod_screen().is_some() {
+            return;
+        }
+        let bound = host.mod_key(ID, "viewer").is_some_and(|k| k.0 == event.key);
+        let mut s = self.state();
+        if bound && s.loaded && s.replay.is_none() && host.mod_screen_open(ID) {
+            s.close_panel();
+            s.refresh = true;
+        }
+    }
+
     pub(crate) fn on_tick(&self, host: &mut dyn ClientHost, _: &ClientTickPreEvent) {
         let mut guard = self.state();
         let s = &mut *guard;
         if !s.loaded {
+            let Some(library) = Library::load(host) else {
+                return;
+            };
             s.loaded = true;
-            s.library = Library::load(host);
+            s.library = library;
             s.settings = s.library.settings.clone();
             self.read_options(host, s);
         }
@@ -496,7 +512,10 @@ impl ReplayMode {
             s.pending.push(act);
             return Flow::Cancel;
         }
-        if s.panel.is_some() {
+        let viewer = host.mod_key(ID, "viewer").is_some_and(|k| k.0 == key);
+        if s.panel.is_none() && s.replay.is_none() && viewer {
+            s.pending.push(Act::Close);
+        } else if s.panel.is_some() {
             Self::key_in_panel(s, key, modifiers);
         } else if s.replay.is_some()
             && !s.rendering()

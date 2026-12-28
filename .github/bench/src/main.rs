@@ -96,6 +96,7 @@ fn main() {
     let mut ok = true;
     ok &= run("1080p MP4", base.clone(), hd);
     ok &= run("1080p MP4 high", with(Preset::Mp4High), hd);
+    ok &= run("1080p MP4 from a 1000p window", base.clone(), [1900, 1000]);
     ok &= run("1080p MP4 from a 720p window", base.clone(), [1280, 720]);
     ok &= run("1080p MP4 4x anti-aliasing", Settings { anti_aliasing: 4, ..base.clone() }, hd);
     ok &= run("1080p PNG", with(Preset::Png), hd);
