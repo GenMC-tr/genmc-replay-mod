@@ -440,7 +440,7 @@ impl ReplayMode {
         r.players = found
             .into_iter()
             .filter(|e| {
-                let kind = e.kind(host).map(|k| host.entity_type_key_id(k));
+                let kind = e.kind(host).map(|k| k.id(host));
                 Some(e.id()) == own || kind.as_deref() == Some("minecraft:player")
             })
             .filter_map(|e| Some((e.id(), e.name(host)?)))
@@ -1176,16 +1176,12 @@ impl ReplayMode {
                 self.edited(host, r);
             }
             Act::PresetCopy(name) => {
-                let json = r.project.presets.get(&name).map(serde_json::to_string);
-                if let Some(Ok(json)) = json {
-                    host.set_clipboard_text(&json);
-                }
+                // A sandboxed mod has no system clipboard, so the library holds the copy.
+                s.library.copied = r.project.presets.get(&name).cloned();
+                s.library.save(host);
             }
             Act::PresetPaste => {
-                let read = host
-                    .clipboard_text()
-                    .and_then(|t| serde_json::from_str::<timeline::Timeline>(&t).ok());
-                match read.filter(|t| !t.is_empty()) {
+                match s.library.copied.clone() {
                     Some(t) => {
                         r.history.edit(|now| *now = t);
                         r.selected = None;

@@ -163,7 +163,7 @@
   "genmc_replay.error.negative_time": "Zaman anahtar kareleri geriye gidiyor (kırmızı)",
   "genmc_replay.error.sync": "Önce tekrarın daha erken bir anına zaman karesi koy",
   "genmc_replay.error.preset": "Ad ve anahtar kare gerekli",
-  "genmc_replay.error.paste": "Panoda anahtar kare yok",
+  "genmc_replay.error.paste": "Önce kayıtlı bir yolu kopyala",
   "genmc_replay.error.value": "Bir değer okunamadı",
   "genmc_replay.error.marker": "İşaret eklenemedi",
   "genmc_replay.error.picture": "Oyun şu an görüntü alamıyor",

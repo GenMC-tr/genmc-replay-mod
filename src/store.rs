@@ -26,6 +26,8 @@ pub struct Library {
     pub markers: BTreeMap<String, Vec<(u32, String)>>,
     pub queue: Vec<Task>,
     pub settings: Settings,
+    /// Keyframes copied from a preset, to paste into this or another replay.
+    pub copied: Option<Timeline>,
 }
 
 impl Library {

@@ -163,7 +163,7 @@
   "genmc_replay.error.negative_time": "Time keyframes go backwards (marked red)",
   "genmc_replay.error.sync": "Place a time keyframe earlier in the replay first",
   "genmc_replay.error.preset": "Needs a name and keyframes",
-  "genmc_replay.error.paste": "The clipboard holds no keyframes",
+  "genmc_replay.error.paste": "Copy a preset first",
   "genmc_replay.error.value": "A value can't be read",
   "genmc_replay.error.marker": "The marker could not be added",
   "genmc_replay.error.picture": "The game can't take pictures now",

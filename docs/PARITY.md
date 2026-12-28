@@ -25,7 +25,7 @@ Status: **yes**, **other way** (same result, done differently), **no** (with wha
 | Drag, edit, delete, undo, redo, zoom, scroll | yes | |
 | Synchronize timelines, automatic synchronizing | yes | |
 | Path preview | yes | |
-| Keyframe repository with copy and paste | yes | |
+| Keyframe repository with copy and paste | yes | Pastes into any replay; not through the system clipboard, which sandboxed mods don't have |
 | Event markers: name, move, delete, jump | yes | |
 | Default, stereoscopic, cubic, equirectangular rendering | yes | |
 | ODS rendering | other way | Eight directions for each eye, not one for each column |

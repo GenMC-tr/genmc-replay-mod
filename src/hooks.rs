@@ -492,7 +492,7 @@ impl ReplayMode {
             return Flow::Cancel;
         }
         if s.panel.is_some() {
-            self.key_in_panel(host, s, key, modifiers);
+            Self::key_in_panel(s, key, modifiers);
         } else if s.replay.is_some()
             && !s.rendering()
             && !event.repeat
@@ -506,13 +506,7 @@ impl ReplayMode {
         Flow::Cancel
     }
 
-    fn key_in_panel(
-        &self,
-        host: &dyn ClientHost,
-        s: &mut state::State,
-        key: &str,
-        modifiers: u32,
-    ) {
+    fn key_in_panel(s: &mut state::State, key: &str, modifiers: u32) {
         let command = modifiers & COMMAND != 0;
         let count = s.fields.len();
         match key {
@@ -541,11 +535,6 @@ impl ReplayMode {
             "key.keyboard.backspace" if command => f.text.clear(),
             "key.keyboard.backspace" => {
                 f.text.pop();
-            }
-            "key.keyboard.v" if command => {
-                let text = host.clipboard_text().unwrap_or_default();
-                f.text
-                    .extend(text.chars().filter(|c| !c.is_control()).take(80));
             }
             _ => {}
         }
