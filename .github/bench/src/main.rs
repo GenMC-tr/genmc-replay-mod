@@ -1,10 +1,11 @@
 //! Renders a few frames of every kind with the mod's own code, and fails when any single call
-//! takes longer than a mod may.
+//! takes longer than a mod may. CI links `src/mod` to the mod's `src`, outside the repository: a
+//! mod's folder may hold no other crate when it is packed.
 #![allow(dead_code)]
 
-#[path = "../../../src/render/mod.rs"]
+#[path = "mod/render/mod.rs"]
 mod render;
-#[path = "../../../src/timeline.rs"]
+#[path = "mod/timeline.rs"]
 mod timeline;
 mod state {
     pub const MOBILE: bool = false;

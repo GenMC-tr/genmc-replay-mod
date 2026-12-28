@@ -42,6 +42,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      - name: Move the bench out of the mod's folder, which may hold no other crate
+        run: |
+          mv .github/bench "$RUNNER_TEMP/bench"
+          ln -s "$GITHUB_WORKSPACE/src" "$RUNNER_TEMP/bench/src/mod"
       - name: Build the package
         run: cargo horizon-mod build --wasm
       - name: Test
@@ -49,8 +53,8 @@ jobs:
       - name: Install Wasmtime, which the game runs mods with
         uses: bytecodealliance/actions/wasmtime/setup@v1
       - name: Time a render's calls in WebAssembly
-        working-directory: .github/bench
         run: |
+          cd "$RUNNER_TEMP/bench"
           rustup target add wasm32-wasip1
           cargo build --release --target wasm32-wasip1
           wasmtime run target/wasm32-wasip1/release/bench.wasm
